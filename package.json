@@ -1,0 +1,14 @@
+{
+  "name": "fincontrol",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Controle financeiro pessoal, privado e offline-first (HTML, CSS e JavaScript puro).",
+  "type": "module",
+  "scripts": {
+    "test": "node tests/run-node.js",
+    "build:sw": "node scripts/build-sw.mjs",
+    "configure": "node scripts/configure-site.mjs"
+  },
+  "engines": { "node": ">=18" },
+  "license": "MIT"
+}

@@ -1,0 +1,16 @@
+/* Layout de impressão (Ctrl+P → "Salvar como PDF") */
+@media print {
+  @page { margin: 14mm; }
+  :root { --bg: #fff; --surface: #fff; --paper-noise: none; }
+  body { background: #fff !important; color: #000; font-size: 11pt; }
+  .sidebar, .topbar, .toasts, .page-actions, .no-print, .demo-banner .btn, .table .actions, .tabs, .pagination, .drawer-backdrop, .toolbar, .reminder { display: none !important; }
+  .app { display: block; }
+  .content { padding: 0; max-width: none; }
+  .card, .hero, .stat { box-shadow: none !important; break-inside: avoid; border-color: #ccc; }
+  .grid-main, .grid-2 { grid-template-columns: 1fr 1fr; }
+  .reveal, .view-enter, .bar-anim, .line-anim { animation: none !important; opacity: 1 !important; transform: none !important; stroke-dashoffset: 0 !important; }
+  details.data-table summary { display: none; }
+  .print-only { display: block !important; }
+  a { text-decoration: none; }
+}
+.print-only { display: none; }
