@@ -1,0 +1,65 @@
+/* Importação de extratos e faturas (aba "Importar" em Transações) */
+.import { display: block; }
+.imp-drop {
+  display: grid; justify-items: center; gap: 6px; text-align: center; padding: var(--sp-6) var(--sp-4);
+  border: 2px dashed var(--border-strong); border-radius: var(--radius); background: var(--bg-elev); color: var(--text-muted); cursor: pointer;
+  transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease), color var(--dur);
+}
+.imp-drop:hover, .imp-drop.is-over, .imp-drop:focus-within { border-color: var(--primary); background: var(--primary-soft); color: var(--primary); }
+.imp-drop:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+.imp-drop-title { font-weight: 600; color: var(--text); font-size: var(--fs-md); }
+.imp-drop-sub { font-size: var(--fs-sm); }
+.imp-file { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding: var(--sp-2) var(--sp-3); background: var(--income-soft); color: var(--income); border-radius: 10px; font-size: var(--fs-sm); }
+.imp-help summary { cursor: pointer; color: var(--primary); font-weight: 600; font-size: var(--fs-sm); width: fit-content; }
+.imp-help-list { padding-left: 1.1rem; display: grid; gap: 6px; }
+.imp-info { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
+.imp-toolbar { align-items: flex-end; }
+.imp-toolbar .imp-actions { flex: 0 1 auto; min-width: 0; }
+@media (max-width: 720px) { .imp-toolbar .imp-actions { flex: 1 1 100%; } }
+
+.imp-list { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); overflow: hidden; }
+.imp-head, .imp-row {
+  display: grid; grid-template-columns: 28px 92px minmax(0, 1.8fr) 112px minmax(150px, 1fr) 112px; gap: 6px 12px; align-items: start; padding: 10px 14px;
+}
+.imp-head { background: var(--surface-2); font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: 0.1em; color: var(--text-muted); font-weight: 600; align-items: center; }
+.imp-row { border-top: 1px solid var(--border); transition: background var(--dur-fast), opacity var(--dur-fast); }
+.imp-row:hover { background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
+.imp-row.is-off { opacity: 0.62; }
+.imp-row[data-status='duplicate'], .imp-row[data-status='skip'] { background: color-mix(in srgb, var(--surface-2) 50%, transparent); }
+.imp-row[data-status='maybe'] { box-shadow: inset 3px 0 0 var(--gold); }
+.imp-check { display: grid; place-items: center; min-height: 42px; cursor: pointer; }
+.imp-check input { width: 18px; height: 18px; accent-color: var(--primary); cursor: pointer; }
+.imp-date { font-size: var(--fs-sm); color: var(--text-muted); min-height: 42px; display: flex; align-items: center; }
+.imp-main { display: grid; gap: 6px; min-width: 0; }
+.imp-desc { min-height: 38px; }
+.imp-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.imp-type-sel, .imp-cat .select { min-height: 38px; font-size: var(--fs-sm); }
+.imp-cat { display: grid; gap: 4px; min-width: 0; }
+.imp-warn { color: var(--warning); font-weight: 600; }
+.imp-amount { min-height: 38px; display: flex; align-items: center; justify-content: flex-end; font-size: var(--fs-base); }
+
+.imp-footer {
+  position: sticky; bottom: 0; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4); margin: var(--sp-2) calc(var(--sp-2) * -1) calc(var(--sp-2) * -1);
+  background: color-mix(in srgb, var(--surface) 94%, transparent); backdrop-filter: blur(8px); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-lg);
+}
+.imp-footer-info { display: grid; gap: 2px; }
+
+@media (max-width: 900px) {
+  .imp-head { display: none; }
+  .imp-row {
+    grid-template-columns: 28px minmax(0, 1fr) auto; grid-template-areas: 'check date amount' 'main main main' 'type cat cat'; padding: 12px;
+  }
+  .imp-check { grid-area: check; min-height: 24px; } .imp-date { grid-area: date; min-height: 24px; }
+  .imp-amount { grid-area: amount; min-height: 24px; } .imp-main { grid-area: main; }
+  .imp-type { grid-area: type; width: 112px; } .imp-cat { grid-area: cat; }
+  .imp-row { border-top: 1px solid var(--border); }
+  .imp-list > .imp-row:first-of-type { border-top: 0; }
+}
+@media (max-width: 560px) {
+  .imp-row { grid-template-areas: 'check date amount' 'main main main' 'type type type' 'cat cat cat'; }
+  .imp-type { width: 100%; }
+  .imp-footer { margin-inline: 0; }
+  .imp-footer .row, .imp-footer .btn { width: 100%; }
+}
+@media print { .import { display: none; } }

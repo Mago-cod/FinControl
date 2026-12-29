@@ -45,7 +45,7 @@ const VIEWS = {
   settings: renderSettings,
 };
 
-/* ===================== Parâmetros de entrada (?demo=1, ?action=new) ===================== */
+/* ===================== Parâmetros de entrada (?demo=1, ?action=new, ?action=import) ===================== */
 const query = new URLSearchParams(window.location.search);
 const startAction = query.get('action');
 if (query.has('demo')) {
@@ -80,7 +80,7 @@ const autoBackup = !isDemo && storageOk ? createAutoBackup({
 let route = parseHash();
 let content;
 let shell;
-const ui = { month: currentMonthKey(), tx: defaultTxFilters(), reports: null, reminderDismissed: false };
+const ui = { month: currentMonthKey(), tx: defaultTxFilters(), reports: null, reminderDismissed: false, imp: null };
 
 /* ===================== Contexto compartilhado com as telas ===================== */
 const ctx = {
@@ -333,6 +333,12 @@ function applyRouteParams() {
   if (route.id === 'transactions' && route.params.search) Object.assign(ui.tx, defaultTxFilters(), { search: route.params.search, period: 'all' });
 }
 
+/** Abre a aba "Importar" em Transações (atalho I e atalho do app instalado). */
+function openImport() {
+  ui.tx.tab = 'import';
+  if (route.id === 'transactions') renderView({ focusTitle: true }); else ctx.navigate('transactions');
+}
+
 /* ===================== Atalhos de teclado ===================== */
 function isTyping(el) {
   return el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
@@ -346,6 +352,7 @@ document.addEventListener('keydown', (e) => {
   const target = ROUTES.find((r) => r.key === e.key);
   if (target) { e.preventDefault(); ctx.navigate(target.id); return; }
   if (e.key === 'n' || e.key === 'N') { e.preventDefault(); openTransactionForm(ctx); return; }
+  if (e.key === 'i' || e.key === 'I') { e.preventDefault(); openImport(); return; }
   if (e.key === '/') {
     e.preventDefault();
     const gs = $('#global-search');
@@ -471,6 +478,10 @@ async function boot() {
     } catch (e) {
       toast(e.message, { type: 'error' });
     }
+  }
+  if (startAction === 'import') {
+    ui.tx.tab = 'import';
+    window.location.hash = '#/transactions';
   }
   route = parseHash();
   applyRouteParams();

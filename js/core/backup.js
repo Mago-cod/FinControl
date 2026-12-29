@@ -27,6 +27,7 @@ export function backupFileName(now = new Date(), demo = false) {
 
 const isId = (v) => typeof v === 'string' && v.length > 0 && v.length <= 80;
 const isCents = (v, allowNegative = false) => Number.isInteger(v) && Math.abs(v) <= MAX_CENTS && (allowNegative || v >= 0);
+const optStr = (v, max) => (typeof v === 'string' && v.length > 0 && v.length <= max ? v : null);
 
 function cleanList(list, check, report, key) {
   report[key] = { valid: 0, invalid: 0 };
@@ -84,6 +85,9 @@ export function parseBackup(text) {
     if (!isValidISODate(t.date) || catIds.get(t.categoryId) !== t.type) return null;
     const description = sanitizeText(t.description, 80);
     if (!description) return null;
+    const importId = optStr(t.importId, 80);
+    const importKey = optStr(t.importKey, 80);
+    const externalId = optStr(t.externalId, 120);
     return {
       id: t.id, type: t.type, description, amountCents: t.amountCents, categoryId: t.categoryId, date: t.date,
       status: TX_STATUS.includes(t.status) ? t.status : 'paid',
@@ -91,6 +95,9 @@ export function parseBackup(text) {
       notes: sanitizeText(t.notes, 500),
       recurrenceId: isId(t.recurrenceId) ? t.recurrenceId : null,
       recurrenceKey: typeof t.recurrenceKey === 'string' ? t.recurrenceKey.slice(0, 120) : null,
+      ...(importId ? { importId } : {}),
+      ...(importKey ? { importKey } : {}),
+      ...(externalId ? { externalId } : {}),
       paidAt: typeof t.paidAt === 'string' ? t.paidAt : null,
       createdAt: typeof t.createdAt === 'string' ? t.createdAt : new Date().toISOString(),
       updatedAt: typeof t.updatedAt === 'string' ? t.updatedAt : new Date().toISOString(),
@@ -134,6 +141,28 @@ export function parseBackup(text) {
     };
   }, report, 'recurrences');
 
+  // Regras de categorização aprendidas (importação de extratos)
+  const categoryRules = cleanList(d.categoryRules, (r) => {
+    const key = sanitizeText(r.key, 60);
+    if (!isId(r.id) || !key || !TX_TYPES.includes(r.type) || catIds.get(r.categoryId) !== r.type) return null;
+    return {
+      id: r.id, key, type: r.type, categoryId: r.categoryId,
+      hits: Number.isInteger(r.hits) && r.hits >= 0 ? Math.min(r.hits, 1_000_000) : 1,
+      createdAt: typeof r.createdAt === 'string' ? r.createdAt : null, updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : null,
+    };
+  }, report, 'categoryRules');
+
+  // Histórico de importações (permite desfazer um lote)
+  const imports = cleanList(d.imports, (b) => {
+    if (!isId(b.id) || typeof b.at !== 'string') return null;
+    return {
+      id: b.id, at: b.at, fileName: sanitizeText(b.fileName, 80), source: ['ofx', 'csv', 'text'].includes(b.source) ? b.source : 'text',
+      bank: sanitizeText(b.bank, 40), kind: b.kind === 'invoice' ? 'invoice' : 'statement',
+      count: Number.isInteger(b.count) && b.count >= 0 ? b.count : 0,
+      incomeCents: isCents(b.incomeCents) ? b.incomeCents : 0, expenseCents: isCents(b.expenseCents) ? b.expenseCents : 0,
+    };
+  }, report, 'imports');
+
   const s = d.settings;
   const settings = {
     ...s,
@@ -145,7 +174,7 @@ export function parseBackup(text) {
     onboarded: true,
   };
 
-  const data = { schemaVersion: SCHEMA_VERSION, meta: { ...(d.meta || {}) }, settings, categories, transactions, budgets, goals, recurrences };
+  const data = { schemaVersion: SCHEMA_VERSION, meta: { ...(d.meta || {}) }, settings, categories, transactions, budgets, goals, recurrences, categoryRules, imports };
   const invalidTotal = Object.values(report).reduce((sum, r) => sum + r.invalid, 0);
   return { ok: true, data, report, invalidTotal, exportedAt: raw.exportedAt || null };
 }
@@ -154,12 +183,14 @@ export function parseBackup(text) {
  * Mescla um backup aos dados atuais sem duplicar registros.
  * - Mesmo ID: mantém o registro atual.
  * - Categoria com mesmo nome e tipo: reutiliza a categoria atual.
- * - Transação com mesma "impressão digital" (tipo, valor, data, descrição, categoria): ignorada.
+ * - Transação com mesma "impressão digital" (tipo, valor, data, descrição, categoria),
+ *   mesma chave de importação ou mesmo identificador do banco: ignorada.
  * - Orçamento da mesma categoria e mês: mantém o atual.
  * - Metas existentes recebem apenas contribuições com IDs novos.
+ * - Regras de categorização: mantém a atual para a mesma chave/tipo.
  */
 export function mergeData(current, incoming) {
-  const stats = { added: { categories: 0, transactions: 0, budgets: 0, goals: 0, recurrences: 0, contributions: 0 }, skipped: 0 };
+  const stats = { added: { categories: 0, transactions: 0, budgets: 0, goals: 0, recurrences: 0, contributions: 0, rules: 0 }, skipped: 0 };
   const catMap = new Map();
   const categories = [...current.categories];
   for (const c of incoming.categories) {
@@ -176,13 +207,18 @@ export function mergeData(current, incoming) {
   const txIds = new Set(current.transactions.map((t) => t.id));
   const txFps = new Set(current.transactions.map(txFingerprint));
   const recKeys = new Set(current.transactions.filter((t) => t.recurrenceKey).map((t) => t.recurrenceKey));
+  const impKeys = new Set(current.transactions.filter((t) => t.importKey).map((t) => t.importKey));
+  const extIds = new Set(current.transactions.filter((t) => t.externalId).map((t) => t.externalId));
   const transactions = [...current.transactions];
   for (const t0 of incoming.transactions) {
     const t = { ...t0, categoryId: mapCat(t0.categoryId) };
     const fp = txFingerprint(t);
-    if (txIds.has(t.id) || txFps.has(fp) || (t.recurrenceKey && recKeys.has(t.recurrenceKey))) { stats.skipped += 1; continue; }
+    if (txIds.has(t.id) || txFps.has(fp) || (t.recurrenceKey && recKeys.has(t.recurrenceKey))
+      || (t.importKey && impKeys.has(t.importKey)) || (t.externalId && extIds.has(t.externalId))) { stats.skipped += 1; continue; }
     txIds.add(t.id); txFps.add(fp);
     if (t.recurrenceKey) recKeys.add(t.recurrenceKey);
+    if (t.importKey) impKeys.add(t.importKey);
+    if (t.externalId) extIds.add(t.externalId);
     transactions.push(t);
     stats.added.transactions += 1;
   }
@@ -213,5 +249,15 @@ export function mergeData(current, incoming) {
     stats.added.recurrences += 1;
   }
 
-  return { data: { ...current, categories, transactions, budgets, goals, recurrences }, stats };
+  const categoryRules = [...(current.categoryRules || [])];
+  for (const r0 of incoming.categoryRules || []) {
+    if (categoryRules.some((x) => x.id === r0.id || (x.key === r0.key && x.type === r0.type))) continue;
+    categoryRules.push({ ...r0, categoryId: mapCat(r0.categoryId) });
+    stats.added.rules += 1;
+  }
+
+  const imports = [...(current.imports || [])];
+  for (const b of incoming.imports || []) if (!imports.some((x) => x.id === b.id)) imports.push(b);
+
+  return { data: { ...current, categories, transactions, budgets, goals, recurrences, categoryRules, imports }, stats };
 }

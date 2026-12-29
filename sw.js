@@ -5,7 +5,7 @@
  * repente enquanto você usa o app.
  * Não altere ASSETS manualmente: rode  node scripts/build-sw.mjs
  * Os dados financeiros NÃO passam por aqui; ficam no LocalStorage. */
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const CACHE = `fincontrol-${VERSION}`;
 const ASSETS = [
   './',
@@ -19,6 +19,7 @@ const ASSETS = [
   'css/animations.css',
   'css/components.css',
   'css/fonts.css',
+  'css/import.css',
   'css/layout.css',
   'css/print.css',
   'css/reset.css',
@@ -36,6 +37,8 @@ const ASSETS = [
   'js/core/finance.js',
   'js/core/goals.js',
   'js/core/ids.js',
+  'js/core/import-engine.js',
+  'js/core/import-parsers.js',
   'js/core/insights-engine.js',
   'js/core/money.js',
   'js/core/recurrence.js',
@@ -61,6 +64,7 @@ const ASSETS = [
   'js/views/budgets.js',
   'js/views/forms.js',
   'js/views/goals.js',
+  'js/views/import.js',
   'js/views/insights.js',
   'js/views/onboarding.js',
   'js/views/overview.js',

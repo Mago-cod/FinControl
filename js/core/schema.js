@@ -1,7 +1,11 @@
 /**
  * Modelo de dados versionado do FinControl.
- * Toda mudança estrutural deve incrementar SCHEMA_VERSION e
- * adicionar uma migração em MIGRATIONS.
+ * Toda mudança estrutural QUE QUEBRE a leitura de dados antigos deve incrementar
+ * SCHEMA_VERSION e adicionar uma migração em MIGRATIONS.
+ *
+ * Mudanças apenas ADITIVAS (novos campos/listas opcionais) não exigem nova versão:
+ * migrate() preenche os padrões. Foi assim com `categoryRules` e `imports` (v1.2.0),
+ * o que mantém a compatibilidade nos dois sentidos (versões antigas ignoram esses campos).
  */
 import { uid } from './ids.js';
 
@@ -52,6 +56,9 @@ export const CATEGORY_COLORS = [
 /** Opções do lembrete de backup (dias). 0 = desativado. */
 export const BACKUP_REMINDER_OPTIONS = [0, 3, 7, 14, 30];
 
+/** Listas guardadas em `data` que precisam existir (mesmo vazias). */
+export const DATA_LISTS = ['categories', 'transactions', 'budgets', 'goals', 'recurrences', 'categoryRules', 'imports'];
+
 /** Categorias padrão. Os IDs são estáveis para facilitar mesclagem de backups. */
 export const DEFAULT_CATEGORIES = [
   { id: 'cat_salary', name: 'Salário', type: 'income', color: '#435B4A' },
@@ -98,6 +105,8 @@ export function createDefaultData(now = new Date()) {
     budgets: [],
     goals: [],
     recurrences: [],
+    categoryRules: [], // regras aprendidas com as correções do usuário (importação)
+    imports: [], // histórico de importações (permite desfazer um lote inteiro)
   };
 }
 
@@ -131,7 +140,7 @@ export function migrate(data) {
     notifications: { ...defaults.notifications, ...(current.settings?.notifications || {}) },
     backup,
   };
-  for (const key of ['categories', 'transactions', 'budgets', 'goals', 'recurrences']) {
+  for (const key of DATA_LISTS) {
     if (!Array.isArray(current[key])) current[key] = [];
   }
   if (!current.meta || typeof current.meta !== 'object') current.meta = { id: uid('db'), createdAt: new Date().toISOString() };

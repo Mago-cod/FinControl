@@ -16,6 +16,7 @@ import { formatSize, daysSince } from '../core/safety.js';
 
 export const SHORTCUTS = [
   ['N', 'Nova transação'],
+  ['I', 'Importar extrato ou fatura'],
   ['/', 'Busca global'],
   ['1 a 7', 'Navegar entre as seções'],
   ['← / →', 'Mês anterior / seguinte (fora de campos de texto)'],
@@ -62,7 +63,8 @@ async function importFlow(ctx, file) {
       h('dt', {}, 'Orçamentos'), h('dd', {}, String(r.budgets.valid)),
       h('dt', {}, 'Metas'), h('dd', {}, String(r.goals.valid)),
       h('dt', {}, 'Recorrências'), h('dd', {}, String(r.recurrences.valid)),
-      h('dt', {}, 'Categorias'), h('dd', {}, String(r.categories.valid))),
+      h('dt', {}, 'Categorias'), h('dd', {}, String(r.categories.valid)),
+      h('dt', {}, 'Regras de categorização'), h('dd', {}, String(r.categoryRules?.valid ?? 0))),
     parsed.invalidTotal ? callout(`${parsed.invalidTotal} registro(s) inválido(s) serão ignorados.`, { type: 'warning', iconName: 'alert' }) : null,
     segmented('mode', [{ value: 'merge', label: 'Mesclar' }, { value: 'replace', label: 'Substituir tudo' }], 'merge', { label: 'Como importar?' }),
     h('p', { class: 'small muted' }, 'Mesclar: adiciona apenas o que não existe (registros duplicados são ignorados). Substituir: apaga os dados atuais e usa somente o backup.'));
@@ -275,6 +277,37 @@ function appCard(ctx, index) {
   return card({ index, title: 'Aplicativo', body: h('div', { class: 'stack' }, h('div', { class: 'status-list' }, install, offline, update), links) });
 }
 
+/** Regras de categorização aprendidas na importação de extratos. */
+function rulesCard(ctx, index) {
+  const data = ctx.data;
+  const rules = [...(data.categoryRules || [])].sort((a, b) => (b.hits || 0) - (a.hits || 0) || a.key.localeCompare(b.key));
+  const shown = rules.slice(0, 100);
+  const removeRule = (rule) => ctx.save({ ...ctx.data, categoryRules: ctx.data.categoryRules.filter((r) => r.id !== rule.id) }, { message: 'Regra removida.', undoable: true });
+  const body = rules.length
+    ? h('div', { class: 'stack' },
+      h('p', { class: 'small muted' }, 'Quando você corrige a categoria de um lançamento ao importar um extrato, o FinControl guarda a regra e a usa nas próximas importações. As regras ficam só neste aparelho e entram no backup.'),
+      h('div', { class: 'list' }, shown.map((r) => {
+        const cat = data.categories.find((c) => c.id === r.categoryId);
+        return h('div', { class: 'list-item' },
+          h('div', { class: 'list-item-main' },
+            h('p', { class: 'list-item-title' }, r.key),
+            h('p', { class: 'list-item-sub' }, `${r.type === 'income' ? 'Receita' : 'Despesa'} · aplicada ${r.hits || 1} ${(r.hits || 1) === 1 ? 'vez' : 'vezes'}`)),
+          cat ? categoryChip(cat) : h('span', { class: 'badge badge-overdue' }, 'Categoria removida'),
+          iconButton('trash', `Excluir a regra “${r.key}”`, () => removeRule(r), { danger: true }));
+      })),
+      rules.length > shown.length ? h('p', { class: 'xsmall muted' }, `Mostrando as ${shown.length} regras mais usadas de ${rules.length}.`) : null)
+    : h('p', { class: 'small muted' }, 'Nenhuma regra ainda. Ao importar um extrato, corrija a categoria de um lançamento e o FinControl passa a lembrar dessa escolha.');
+  return card({
+    index, title: 'Categorização automática', subtitle: 'Regras aprendidas com as suas correções (importação de extratos).',
+    actions: rules.length ? button('Limpar todas', { size: 'sm', variant: 'ghost', iconName: 'trash', onClick: async () => {
+      if (await confirmDialog({ title: 'Apagar todas as regras?', message: `${rules.length} regra(s) aprendida(s) serão removidas. As sugestões padrão do aplicativo continuam funcionando e os lançamentos não mudam.`, confirmLabel: 'Apagar regras', danger: true })) {
+        await ctx.save({ ...ctx.data, categoryRules: [] }, { message: 'Regras apagadas.', undoable: true });
+      }
+    } }) : null,
+    body,
+  });
+}
+
 export function renderSettings(ctx) {
   const data = ctx.data;
   const st = data.settings;
@@ -355,6 +388,7 @@ export function renderSettings(ctx) {
     h('p', {}, 'O FinControl funciona inteiramente no seu navegador. Não há servidor, conta ou envio de dados.'),
     h('ul', { style: { 'padding-left': '1.1rem', display: 'grid', gap: '6px' } },
       h('li', {}, h('strong', {}, 'Onde ficam os dados: '), 'no armazenamento local (LocalStorage) deste navegador, neste dispositivo.'),
+      h('li', {}, h('strong', {}, 'Extratos e faturas importados: '), 'são lidos apenas neste aparelho. O arquivo não é enviado nem guardado; só os lançamentos que você confirmar são salvos.'),
       h('li', {}, h('strong', {}, 'Sem sincronização: '), 'outros dispositivos ou navegadores não veem seus dados.'),
       h('li', {}, h('strong', {}, 'Limpeza do navegador: '), 'limpar dados de navegação, usar janela anônima ou desinstalar o navegador pode apagar tudo.'),
       h('li', {}, h('strong', {}, 'Backups: '), 'são sua responsabilidade. Use o backup automático em pasta ou exporte o JSON com frequência.'),
@@ -378,10 +412,11 @@ export function renderSettings(ctx) {
         card({ index: 1, title: 'Categorias', subtitle: 'Personalize nomes e cores. Categorias em uso podem ser arquivadas.',
           actions: h('div', { class: 'row' }, button('Nova', { size: 'sm', iconName: 'plus', onClick: () => openCategoryForm(ctx) })),
           body: h('div', { class: 'stack' }, h('p', { class: 'eyebrow' }, 'Despesas'), catList('expense'), h('p', { class: 'eyebrow' }, 'Receitas'), catList('income')) }),
-        card({ index: 2, title: 'Modo demonstração', subtitle: 'Explore o app com dados fictícios, separados dos seus dados reais.',
+        rulesCard(ctx, 2),
+        card({ index: 3, title: 'Modo demonstração', subtitle: 'Explore o app com dados fictícios, separados dos seus dados reais.',
           body: h('div', { class: 'stack' },
             h('p', { class: 'small muted' }, ctx.isDemo ? 'Você está no modo demonstração. Seus dados reais estão preservados.' : 'Seus dados reais não são alterados. Uma faixa indicará o modo enquanto estiver ativo.'),
             h('div', {}, button(ctx.isDemo ? 'Sair da demonstração' : 'Abrir demonstração', { variant: 'gold', iconName: 'sparkle', onClick: () => ctx.setDemo(!ctx.isDemo) }))) }),
-        card({ index: 3, title: 'Privacidade', body: privacy }),
-        card({ index: 4, title: 'Zona de risco', body: danger }))));
+        card({ index: 4, title: 'Privacidade', body: privacy }),
+        card({ index: 5, title: 'Zona de risco', body: danger }))));
 }

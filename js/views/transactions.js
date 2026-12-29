@@ -11,6 +11,7 @@ import { nextOccurrence, setRecurrenceActive, deleteRecurrence, generateRecurrin
 import {
   openTransactionForm, openTransactionDetails, deleteTransactionFlow, togglePaidFlow, duplicateTransactionFlow, openRecurrenceForm,
 } from './transaction-form.js';
+import { renderImportTab } from './import.js';
 
 const PAGE_SIZE = 20;
 
@@ -86,7 +87,12 @@ function renderList(ctx) {
   if (!results.length) {
     return h('div', {}, toolbar, card({ body: data.transactions.length
       ? emptyState({ iconName: 'search', title: 'Nada encontrado', text: 'Nenhuma transação corresponde aos filtros atuais.' })
-      : emptyState({ iconName: 'feather', title: 'Nenhuma transação ainda', text: 'Comece registrando uma receita ou despesa.', action: button('Nova transação', { variant: 'primary', iconName: 'plus', onClick: () => openTransactionForm(ctx) }) }) }));
+      : emptyState({
+        iconName: 'feather', title: 'Nenhuma transação ainda', text: 'Registre uma receita ou despesa, ou importe o extrato do seu banco.',
+        action: h('div', { class: 'row', style: { 'justify-content': 'center' } },
+          button('Nova transação', { variant: 'primary', iconName: 'plus', onClick: () => openTransactionForm(ctx) }),
+          button('Importar extrato', { variant: 'secondary', iconName: 'upload', onClick: () => { f.tab = 'import'; ctx.rerender(); } })),
+      }) }));
   }
 
   const sortHeader = (key, label, cls = '') => {
@@ -107,7 +113,7 @@ function renderList(ctx) {
         h('td', { 'data-cell': 'date', class: 'num' }, formatDateBR(tx.date)),
         h('td', { 'data-cell': 'desc', class: 'desc' },
           h('span', { class: 'title' }, tx.description),
-          h('span', { class: 'sub' }, tx.recurrenceId ? h('span', { title: 'Recorrente' }, icon('repeat', { size: 12, label: 'Recorrente' })) : null, tx.notes ? h('span', {}, tx.notes.slice(0, 40)) : null)),
+          h('span', { class: 'sub' }, tx.recurrenceId ? h('span', { title: 'Recorrente' }, icon('repeat', { size: 12, label: 'Recorrente' })) : null, tx.importId ? h('span', { title: 'Importado de extrato' }, icon('upload', { size: 12, label: 'Importado de extrato' })) : null, tx.notes ? h('span', {}, tx.notes.slice(0, 40)) : null)),
         h('td', { 'data-cell': 'category' }, categoryChip(cat)),
         h('td', { 'data-cell': 'type' }, typeLabel(tx.type)),
         h('td', { 'data-cell': 'amount', class: 'text-right' }, amountText(tx)),
@@ -244,23 +250,33 @@ export function renderTransactions(ctx) {
     { id: 'list', label: 'Lista', iconName: 'list' },
     { id: 'calendar', label: 'Calendário', iconName: 'calendar' },
     { id: 'recurring', label: 'Recorrências', iconName: 'repeat' },
+    { id: 'import', label: 'Importar', iconName: 'upload' },
   ];
   const tabBar = h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Modo de visualização' }, tabs.map((t) => h('button', {
     type: 'button', role: 'tab', class: 'tab', id: `tab-${t.id}`, 'aria-selected': String(f.tab === t.id), 'aria-controls': 'tx-panel',
     onclick: () => { f.tab = t.id; ctx.rerender(); },
   }, icon(t.iconName, { size: 16 }), t.label)));
 
+  // Em telas estreitas a aba ativa pode ficar fora da área visível: rola até ela
+  requestAnimationFrame(() => {
+    const active = tabBar.querySelector('[aria-selected="true"]');
+    if (active && tabBar.scrollWidth > tabBar.clientWidth) tabBar.scrollLeft = Math.max(0, active.offsetLeft - 16);
+  });
+
   let panel;
   if (f.tab === 'calendar') panel = renderCalendar(ctx);
   else if (f.tab === 'recurring') panel = renderRecurrences(ctx);
+  else if (f.tab === 'import') panel = renderImportTab(ctx);
   else panel = renderList(ctx);
 
-  const actions = f.tab === 'recurring'
-    ? [button('Nova recorrência', { variant: 'primary', iconName: 'plus', onClick: () => openRecurrenceForm(ctx) })]
-    : [button('Nova recorrência', { variant: 'secondary', iconName: 'repeat', onClick: () => openRecurrenceForm(ctx) }), button('Nova transação', { variant: 'primary', iconName: 'plus', onClick: () => openTransactionForm(ctx) })];
+  const importBtn = button('Importar extrato', { variant: 'secondary', iconName: 'upload', onClick: () => { f.tab = 'import'; ctx.rerender(); } });
+  let actions;
+  if (f.tab === 'recurring') actions = [button('Nova recorrência', { variant: 'primary', iconName: 'plus', onClick: () => openRecurrenceForm(ctx) })];
+  else if (f.tab === 'import') actions = [button('Nova transação', { variant: 'primary', iconName: 'plus', onClick: () => openTransactionForm(ctx) })];
+  else actions = [importBtn, button('Nova recorrência', { variant: 'secondary', iconName: 'repeat', onClick: () => openRecurrenceForm(ctx) }), button('Nova transação', { variant: 'primary', iconName: 'plus', onClick: () => openTransactionForm(ctx) })];
 
   return h('div', { class: 'view-enter' },
-    pageHeader({ eyebrow: 'Movimentações', title: 'Transações', subtitle: 'Registre, pesquise e organize receitas e despesas.', actions }),
+    pageHeader({ eyebrow: 'Movimentações', title: 'Transações', subtitle: 'Registre, importe, pesquise e organize receitas e despesas.', actions }),
     tabBar,
     h('div', { id: 'tx-panel', role: 'tabpanel', 'aria-labelledby': `tab-${f.tab}` }, panel));
 }

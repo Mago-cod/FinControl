@@ -24,19 +24,31 @@ export function findDuplicate(data, candidate, ignoreId = null) {
   return data.transactions.find((t) => t.id !== ignoreId && txFingerprint(t) === fp) || null;
 }
 
-export function addTransaction(data, input, { now = new Date(), today = todayISO(now) } = {}) {
+/**
+ * Valida e monta UMA transação (sem alterar os dados). Usada por addTransaction e
+ * pela importação de extratos, que cria centenas de lançamentos de uma só vez.
+ * Campos opcionais de importação: importId, importKey, externalId.
+ */
+export function buildTransaction(data, input, { now = new Date(), today = todayISO(now) } = {}) {
   const v = validateTransaction(input, { categories: data.categories, today });
   if (!v.ok) throw new ValidationError(v.errors);
   const iso = now.toISOString();
-  const tx = {
+  return {
     id: uid('tx'),
     ...v.value,
     recurrenceId: input.recurrenceId ?? null,
     recurrenceKey: input.recurrenceKey ?? null,
+    ...(input.importId ? { importId: input.importId } : {}),
+    ...(input.importKey ? { importKey: input.importKey } : {}),
+    ...(input.externalId ? { externalId: input.externalId } : {}),
     paidAt: v.value.status === 'paid' ? (input.paidAt || iso) : null,
     createdAt: iso,
     updatedAt: iso,
   };
+}
+
+export function addTransaction(data, input, opts = {}) {
+  const tx = buildTransaction(data, input, opts);
   return { data: { ...data, transactions: [...data.transactions, tx] }, tx };
 }
 
