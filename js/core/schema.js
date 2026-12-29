@@ -4,10 +4,13 @@
  * SCHEMA_VERSION e adicionar uma migração em MIGRATIONS.
  *
  * Mudanças apenas ADITIVAS (novos campos/listas opcionais) não exigem nova versão:
- * migrate() preenche os padrões. Foi assim com `categoryRules` e `imports` (v1.2.0),
- * o que mantém a compatibilidade nos dois sentidos (versões antigas ignoram esses campos).
+ * migrate() preenche os padrões. Foi assim com `categoryRules` e `imports` (v1.2.0) e com
+ * `category.kind` e `settings.finance` (v1.3.0). Vantagem: dados e backups antigos carregam
+ * normalmente e é possível voltar a uma versão anterior do app sem perder nada
+ * (as versões antigas simplesmente ignoram os campos novos).
  */
 import { uid } from './ids.js';
+import { MAX_CENTS } from './money.js';
 
 export const SCHEMA_VERSION = 1;
 export const APP_ID = 'FinControl';
@@ -78,6 +81,69 @@ export const DEFAULT_CATEGORIES = [
   { id: 'cat_expense_other', name: 'Outros gastos', type: 'expense', color: '#8C7B6B' },
 ];
 
+/* ===================== Necessidade × desejo (v1.3.0) ===================== */
+
+export const EXPENSE_KINDS = [
+  { id: 'need', label: 'Necessidade' },
+  { id: 'want', label: 'Desejo' },
+];
+
+/** Classificação inicial das categorias padrão. O usuário pode alterar. Categorias criadas por ele começam como "desejo". */
+export const DEFAULT_EXPENSE_KIND = {
+  cat_housing: 'need',
+  cat_food: 'need',
+  cat_transport: 'need',
+  cat_health: 'need',
+  cat_education: 'need',
+  cat_bills: 'need',
+  cat_leisure: 'want',
+  cat_subscriptions: 'want',
+  cat_shopping: 'want',
+  cat_expense_other: 'want',
+};
+
+export function defaultKindFor(categoryId) {
+  return DEFAULT_EXPENSE_KIND[categoryId] || 'want';
+}
+
+export const isExpenseKind = (v) => v === 'need' || v === 'want';
+
+/* ===================== Renda, reserva e regra 50/30/20 (v1.3.0) ===================== */
+
+export const RESERVE_MONTH_OPTIONS = [3, 4, 5, 6];
+export const RESERVE_HORIZON_OPTIONS = [6, 12, 18, 24, 36];
+export const DEFAULT_RULE = { needs: 50, wants: 30, savings: 20 };
+
+export function createDefaultFinance() {
+  return {
+    monthlyIncomeCents: null, // renda mensal informada (null = não informada)
+    savedCents: 0, // quanto já havia guardado antes de usar o app (fora do saldo)
+    rule: { ...DEFAULT_RULE }, // percentuais de referência (somam 100)
+    reserveMonths: 3, // cobertura desejada da reserva de emergência (3 a 6 meses de necessidades)
+    reserveHorizonMonths: 12, // prazo para montar a reserva, se ainda não houver meta com prazo
+    setupDismissed: false, // o usuário escolheu "agora não" no convite para informar renda e reserva
+  };
+}
+
+const validCents = (v) => Number.isInteger(v) && v >= 0 && v <= MAX_CENTS;
+
+/** Garante a forma correta de settings.finance. Valores inválidos voltam ao padrão (nunca lança). */
+export function normalizeFinance(raw) {
+  const d = createDefaultFinance();
+  if (!raw || typeof raw !== 'object') return d;
+  const r = raw.rule && typeof raw.rule === 'object' ? raw.rule : {};
+  const parts = [r.needs, r.wants, r.savings];
+  const ruleOk = parts.every((n) => Number.isInteger(n) && n >= 0 && n <= 100) && parts[0] + parts[1] + parts[2] === 100;
+  return {
+    monthlyIncomeCents: validCents(raw.monthlyIncomeCents) && raw.monthlyIncomeCents > 0 ? raw.monthlyIncomeCents : null,
+    savedCents: validCents(raw.savedCents) ? raw.savedCents : 0,
+    rule: ruleOk ? { needs: r.needs, wants: r.wants, savings: r.savings } : d.rule,
+    reserveMonths: RESERVE_MONTH_OPTIONS.includes(raw.reserveMonths) ? raw.reserveMonths : d.reserveMonths,
+    reserveHorizonMonths: RESERVE_HORIZON_OPTIONS.includes(raw.reserveHorizonMonths) ? raw.reserveHorizonMonths : d.reserveHorizonMonths,
+    setupDismissed: raw.setupDismissed === true,
+  };
+}
+
 export function createDefaultSettings() {
   return {
     userName: '',
@@ -88,6 +154,7 @@ export function createDefaultSettings() {
     alertThresholds: { attention: 70, near: 90 },
     notifications: { budgetAlerts: true, dueReminders: true, dueDaysAhead: 5 },
     backup: { reminderDays: 7 },
+    finance: createDefaultFinance(),
     reduceMotion: false,
     compactNumbers: false,
     onboarded: false,
@@ -100,7 +167,12 @@ export function createDefaultData(now = new Date()) {
     schemaVersion: SCHEMA_VERSION,
     meta: { id: uid('db'), createdAt: iso, updatedAt: iso },
     settings: createDefaultSettings(),
-    categories: DEFAULT_CATEGORIES.map((c) => ({ ...c, system: true, archived: false })),
+    categories: DEFAULT_CATEGORIES.map((c) => ({
+      ...c,
+      ...(c.type === 'expense' ? { kind: defaultKindFor(c.id) } : {}),
+      system: true,
+      archived: false,
+    })),
     transactions: [],
     budgets: [],
     goals: [],
@@ -116,6 +188,11 @@ export function createDefaultData(now = new Date()) {
  */
 const MIGRATIONS = {};
 
+/**
+ * Leva dados de QUALQUER versão anterior (1.0 a 1.2) à forma atual, sem perder nada:
+ * só ACRESCENTA o que falta (classificação das categorias de despesa, configurações de renda e reserva,
+ * listas vazias). É idempotente: rodar de novo não altera o resultado.
+ */
 export function migrate(data) {
   if (!data || typeof data !== 'object') throw new Error('Dados ausentes ou corrompidos.');
   let current = data;
@@ -129,7 +206,6 @@ export function migrate(data) {
     current = step(current);
     version += 1;
   }
-  // Garante que campos novos de configuração existam (compatibilidade progressiva)
   const defaults = createDefaultSettings();
   const backup = { ...defaults.backup, ...(current.settings?.backup || {}) };
   if (!BACKUP_REMINDER_OPTIONS.includes(backup.reminderDays)) backup.reminderDays = defaults.backup.reminderDays;
@@ -139,10 +215,15 @@ export function migrate(data) {
     alertThresholds: { ...defaults.alertThresholds, ...(current.settings?.alertThresholds || {}) },
     notifications: { ...defaults.notifications, ...(current.settings?.notifications || {}) },
     backup,
+    finance: normalizeFinance(current.settings?.finance),
   };
   for (const key of DATA_LISTS) {
     if (!Array.isArray(current[key])) current[key] = [];
   }
+  // v1.3.0: toda categoria de despesa tem uma classificação (necessidade ou desejo)
+  current.categories = current.categories.map((c) => (
+    c && c.type === 'expense' && !isExpenseKind(c.kind) ? { ...c, kind: defaultKindFor(c.id) } : c
+  ));
   if (!current.meta || typeof current.meta !== 'object') current.meta = { id: uid('db'), createdAt: new Date().toISOString() };
   current.schemaVersion = SCHEMA_VERSION;
   return current;

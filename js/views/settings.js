@@ -4,11 +4,13 @@ import { openModal, confirmDialog } from '../ui/modal.js';
 import { toast } from '../ui/toast.js';
 import { pageHeader, button, iconButton, card, callout, categoryChip, progressBar, relativeDays } from './shared.js';
 import { field, readForm, showErrors, switchField, segmented } from './forms.js';
+import { buildFinanceForm } from './planning-widgets.js';
 import { centsToInput, parseMoneyToCents, formatCents } from '../core/money.js';
 import { isValidISODate, formatDateBR, formatDateTimeBR } from '../core/dates.js';
 import { parseBackup, mergeData, MAX_BACKUP_BYTES } from '../core/backup.js';
 import { addCategory, updateCategory, setCategoryArchived, deleteCategory, isCategoryInUse } from '../core/categories.js';
-import { CATEGORY_COLORS, createDefaultData, BACKUP_REMINDER_OPTIONS } from '../core/schema.js';
+import { CATEGORY_COLORS, createDefaultData, BACKUP_REMINDER_OPTIONS, EXPENSE_KINDS } from '../core/schema.js';
+import { kindOf, setCategoryKind } from '../core/planning.js';
 import { generateRecurringTransactions } from '../core/recurrence.js';
 import { ValidationError } from '../core/transactions.js';
 import { sanitizeText } from '../core/validation.js';
@@ -17,6 +19,7 @@ import { formatSize, daysSince } from '../core/safety.js';
 export const SHORTCUTS = [
   ['N', 'Nova transação'],
   ['I', 'Importar extrato ou fatura'],
+  ['C', 'Cabe no bolso?'],
   ['/', 'Busca global'],
   ['1 a 7', 'Navegar entre as seções'],
   ['← / →', 'Mês anterior / seguinte (fora de campos de texto)'],
@@ -67,7 +70,7 @@ async function importFlow(ctx, file) {
       h('dt', {}, 'Regras de categorização'), h('dd', {}, String(r.categoryRules?.valid ?? 0))),
     parsed.invalidTotal ? callout(`${parsed.invalidTotal} registro(s) inválido(s) serão ignorados.`, { type: 'warning', iconName: 'alert' }) : null,
     segmented('mode', [{ value: 'merge', label: 'Mesclar' }, { value: 'replace', label: 'Substituir tudo' }], 'merge', { label: 'Como importar?' }),
-    h('p', { class: 'small muted' }, 'Mesclar: adiciona apenas o que não existe (registros duplicados são ignorados). Substituir: apaga os dados atuais e usa somente o backup.'));
+    h('p', { class: 'small muted' }, 'Mesclar: adiciona apenas o que não existe (registros duplicados são ignorados; suas configurações, inclusive renda e reserva, não mudam). Substituir: apaga os dados atuais e usa somente o backup.'));
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const mode = readForm(form).mode;
@@ -365,8 +368,15 @@ export function renderSettings(ctx) {
     await saveSettings({ notifications: { budgetAlerts: v.budgetAlerts, dueReminders: v.dueReminders, dueDaysAhead: days }, alertThresholds: { attention: att, near } }, 'Alertas atualizados.');
   });
 
-  const catList = (type) => h('div', { class: 'list' }, data.categories.filter((c) => c.type === type).map((c) => h('div', { class: 'list-item' },
+  /** Categoria: nome, (despesas) classificação necessidade/desejo, editar, arquivar e excluir. */
+  const catList = (type) => h('div', { class: 'list' }, data.categories.filter((c) => c.type === type).map((c) => h('div', { class: 'list-item', 'data-cat': c.id },
     h('div', { class: 'list-item-main' }, categoryChip(c), c.archived ? h('span', { class: 'badge badge-neutral', style: { 'margin-left': '8px' } }, 'Arquivada') : null),
+    type === 'expense'
+      ? h('select', {
+        class: 'select kind-select', name: `kind_${c.id}`, 'aria-label': `Classificação de ${c.name}: necessidade ou desejo`,
+        onchange: (e) => ctx.save(setCategoryKind(ctx.data, c.id, e.target.value).data, { message: `“${c.name}” agora é ${e.target.value === 'need' ? 'necessidade' : 'desejo'}.` }),
+      }, EXPENSE_KINDS.map((k) => h('option', { value: k.id, selected: kindOf(data, c.id) === k.id }, k.label)))
+      : null,
     iconButton('edit', `Editar ${c.name}`, () => openCategoryForm(ctx, c)),
     iconButton(c.archived ? 'undo' : 'pause', c.archived ? `Reativar ${c.name}` : `Arquivar ${c.name}`, () => ctx.save(setCategoryArchived(ctx.data, c.id, !c.archived).data, { message: c.archived ? 'Categoria reativada.' : 'Categoria arquivada. Ela não aparecerá em novos lançamentos.' })),
     iconButton('trash', `Excluir ${c.name}`, async () => {
@@ -387,7 +397,7 @@ export function renderSettings(ctx) {
   const privacy = h('div', { class: 'stack small' },
     h('p', {}, 'O FinControl funciona inteiramente no seu navegador. Não há servidor, conta ou envio de dados.'),
     h('ul', { style: { 'padding-left': '1.1rem', display: 'grid', gap: '6px' } },
-      h('li', {}, h('strong', {}, 'Onde ficam os dados: '), 'no armazenamento local (LocalStorage) deste navegador, neste dispositivo.'),
+      h('li', {}, h('strong', {}, 'Onde ficam os dados: '), 'no armazenamento local (LocalStorage) deste navegador, neste dispositivo. Isso inclui a renda, o valor guardado e os percentuais que você informar.'),
       h('li', {}, h('strong', {}, 'Extratos e faturas importados: '), 'são lidos apenas neste aparelho. O arquivo não é enviado nem guardado; só os lançamentos que você confirmar são salvos.'),
       h('li', {}, h('strong', {}, 'Sem sincronização: '), 'outros dispositivos ou navegadores não veem seus dados.'),
       h('li', {}, h('strong', {}, 'Limpeza do navegador: '), 'limpar dados de navegação, usar janela anônima ou desinstalar o navegador pode apagar tudo.'),
@@ -402,14 +412,15 @@ export function renderSettings(ctx) {
     pageHeader({ eyebrow: 'Preferências', title: 'Configurações' }),
     h('div', { class: 'grid grid-2' },
       h('div', { class: 'stack' },
-        dataSafetyCard(ctx, 0),
-        card({ index: 1, title: 'Perfil', body: profile }),
-        card({ index: 2, title: 'Aparência', body: appearance }),
-        card({ index: 3, title: 'Alertas e notificações internas', body: alerts }),
-        card({ index: 4, title: 'Atalhos de teclado', body: shortcuts })),
+        card({ index: 0, title: 'Renda, reserva e regra 50/30/20', subtitle: 'Alimenta o Início, o semáforo, a reserva de emergência e o “Cabe no bolso?”. Tudo opcional.', body: buildFinanceForm(ctx, { submitLabel: 'Salvar renda e reserva' }), attrs: { id: 'finance-card' } }),
+        dataSafetyCard(ctx, 1),
+        card({ index: 2, title: 'Perfil', body: profile }),
+        card({ index: 3, title: 'Aparência', body: appearance }),
+        card({ index: 4, title: 'Alertas e notificações internas', body: alerts }),
+        card({ index: 5, title: 'Atalhos de teclado', body: shortcuts })),
       h('div', { class: 'stack' },
         appCard(ctx, 0),
-        card({ index: 1, title: 'Categorias', subtitle: 'Personalize nomes e cores. Categorias em uso podem ser arquivadas.',
+        card({ index: 1, title: 'Categorias', subtitle: 'Personalize nomes e cores. Em despesas, escolha se é necessidade (essencial) ou desejo (opcional): isso alimenta o semáforo 50/30/20.',
           actions: h('div', { class: 'row' }, button('Nova', { size: 'sm', iconName: 'plus', onClick: () => openCategoryForm(ctx) })),
           body: h('div', { class: 'stack' }, h('p', { class: 'eyebrow' }, 'Despesas'), catList('expense'), h('p', { class: 'eyebrow' }, 'Receitas'), catList('income')) }),
         rulesCard(ctx, 2),

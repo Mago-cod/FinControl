@@ -2,7 +2,9 @@
  * Exportação e importação de backups JSON.
  * A importação valida estrutura e cada registro antes de qualquer alteração.
  */
-import { APP_ID, BACKUP_FORMAT, SCHEMA_VERSION, migrate, TX_TYPES, TX_STATUS } from './schema.js';
+import {
+  APP_ID, BACKUP_FORMAT, SCHEMA_VERSION, migrate, TX_TYPES, TX_STATUS, defaultKindFor, isExpenseKind, normalizeFinance,
+} from './schema.js';
 import { isValidISODate, isValidMonthKey } from './dates.js';
 import { MAX_CENTS } from './money.js';
 import { sanitizeText } from './validation.js';
@@ -76,7 +78,11 @@ export function parseBackup(text) {
     if (!isId(c.id) || !TX_TYPES.includes(c.type)) return null;
     const name = sanitizeText(c.name, 40);
     if (!name) return null;
-    return { id: c.id, name, type: c.type, color: /^#[0-9a-fA-F]{6}$/.test(c.color) ? c.color : '#8C7B6B', system: !!c.system, archived: !!c.archived };
+    return {
+      id: c.id, name, type: c.type, color: /^#[0-9a-fA-F]{6}$/.test(c.color) ? c.color : '#8C7B6B', system: !!c.system, archived: !!c.archived,
+      // v1.3.0: classificação das despesas (backups antigos não têm: usa o padrão da categoria)
+      ...(c.type === 'expense' ? { kind: isExpenseKind(c.kind) ? c.kind : defaultKindFor(c.id) } : {}),
+    };
   }, report, 'categories');
   const catIds = new Map(categories.map((c) => [c.id, c.type]));
 
@@ -116,8 +122,8 @@ export function parseBackup(text) {
     if (g.deadline && !isValidISODate(g.deadline)) return null;
     const contributions = Array.isArray(g.contributions)
       ? g.contributions.filter((c) => c && isId(c.id) && isCents(c.amountCents, true) && c.amountCents !== 0 && isValidISODate(c.date)).map((c) => ({
-          id: c.id, amountCents: c.amountCents, date: c.date, source: c.source === 'external' ? 'external' : 'balance', note: sanitizeText(c.note, 120), createdAt: c.createdAt || null,
-        }))
+        id: c.id, amountCents: c.amountCents, date: c.date, source: c.source === 'external' ? 'external' : 'balance', note: sanitizeText(c.note, 120), createdAt: c.createdAt || null,
+      }))
       : [];
     return {
       id: g.id, name, description: sanitizeText(g.description, 300), targetCents: g.targetCents, deadline: g.deadline || null,
@@ -171,6 +177,7 @@ export function parseBackup(text) {
     currency: 'BRL',
     openingBalanceCents: isCents(s.openingBalanceCents, true) ? s.openingBalanceCents : 0,
     openingBalanceDate: isValidISODate(s.openingBalanceDate) ? s.openingBalanceDate : null,
+    finance: normalizeFinance(s.finance), // v1.3.0: renda, guardado, percentuais e reserva (valores inválidos voltam ao padrão)
     onboarded: true,
   };
 
@@ -181,13 +188,14 @@ export function parseBackup(text) {
 
 /**
  * Mescla um backup aos dados atuais sem duplicar registros.
- * - Mesmo ID: mantém o registro atual.
+ * - Mesmo ID: mantém o registro atual (inclusive a classificação necessidade/desejo da categoria).
  * - Categoria com mesmo nome e tipo: reutiliza a categoria atual.
  * - Transação com mesma "impressão digital" (tipo, valor, data, descrição, categoria),
  *   mesma chave de importação ou mesmo identificador do banco: ignorada.
  * - Orçamento da mesma categoria e mês: mantém o atual.
  * - Metas existentes recebem apenas contribuições com IDs novos.
  * - Regras de categorização: mantém a atual para a mesma chave/tipo.
+ * - Configurações (inclusive renda e reserva) NÃO são alteradas pela mesclagem.
  */
 export function mergeData(current, incoming) {
   const stats = { added: { categories: 0, transactions: 0, budgets: 0, goals: 0, recurrences: 0, contributions: 0, rules: 0 }, skipped: 0 };

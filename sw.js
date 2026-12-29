@@ -5,7 +5,7 @@
  * repente enquanto você usa o app.
  * Não altere ASSETS manualmente: rode  node scripts/build-sw.mjs
  * Os dados financeiros NÃO passam por aqui; ficam no LocalStorage. */
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const CACHE = `fincontrol-${VERSION}`;
 const ASSETS = [
   './',
@@ -21,6 +21,7 @@ const ASSETS = [
   'css/fonts.css',
   'css/import.css',
   'css/layout.css',
+  'css/planning.css',
   'css/print.css',
   'css/reset.css',
   'css/responsive.css',
@@ -41,6 +42,7 @@ const ASSETS = [
   'js/core/import-parsers.js',
   'js/core/insights-engine.js',
   'js/core/money.js',
+  'js/core/planning.js',
   'js/core/recurrence.js',
   'js/core/safety.js',
   'js/core/schema.js',
@@ -55,19 +57,24 @@ const ASSETS = [
   'js/site.js',
   'js/state.js',
   'js/storage.js',
+  'js/ui/bottom-nav.js',
   'js/ui/charts.js',
   'js/ui/dom.js',
   'js/ui/icons.js',
   'js/ui/modal.js',
   'js/ui/toast.js',
   'js/version.js',
+  'js/views/afford.js',
   'js/views/budgets.js',
   'js/views/forms.js',
   'js/views/goals.js',
   'js/views/import.js',
   'js/views/insights.js',
+  'js/views/more.js',
   'js/views/onboarding.js',
   'js/views/overview.js',
+  'js/views/plan.js',
+  'js/views/planning-widgets.js',
   'js/views/reports.js',
   'js/views/settings.js',
   'js/views/shared.js',

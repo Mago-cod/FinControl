@@ -1,7 +1,7 @@
 /**
  * FinControl — ponto de entrada do aplicativo (app.html).
- * Responsável por: inicializar armazenamento, montar o layout,
- * rotear entre telas, aplicar tema, atalhos, notificações internas,
+ * Responsável por: inicializar armazenamento, montar o layout (menu lateral no computador e
+ * barra inferior no celular), rotear entre telas, aplicar tema, atalhos, notificações internas,
  * segurança dos dados (lembrete e backup automático) e PWA.
  */
 import { h, $, debounce } from './ui/dom.js';
@@ -9,7 +9,8 @@ import { icon } from './ui/icons.js';
 import { toast } from './ui/toast.js';
 import { openModal, isModalOpen, confirmDialog } from './ui/modal.js';
 import { disposeCharts } from './ui/charts.js';
-import { ROUTES, parseHash, buildHash, onRouteChange } from './router.js';
+import { createBottomNav } from './ui/bottom-nav.js';
+import { ROUTES, parseHash, buildHash, onRouteChange, routeLabel } from './router.js';
 import { createStore } from './state.js';
 import { LocalStorageAdapter, MemoryStorageAdapter, STORAGE_KEYS, isLocalStorageAvailable } from './storage.js';
 import { createDefaultData } from './core/schema.js';
@@ -22,8 +23,9 @@ import { queryTransactions } from './core/transactions.js';
 import { formatSize } from './core/safety.js';
 import { renderOverview } from './views/overview.js';
 import { renderTransactions, defaultTxFilters } from './views/transactions.js';
-import { renderBudgets } from './views/budgets.js';
-import { renderGoals } from './views/goals.js';
+import { renderPlan } from './views/plan.js';
+import { renderAfford } from './views/afford.js';
+import { renderMore } from './views/more.js';
 import { renderReports, defaultReportFilters } from './views/reports.js';
 import { renderInsights } from './views/insights.js';
 import { renderSettings, SHORTCUTS } from './views/settings.js';
@@ -35,17 +37,19 @@ import { initPWA, pwaState, onPWAChange, promptInstall, checkForUpdate, applyUpd
 import { SITE } from './site-config.js';
 import { APP_VERSION, RELEASE_DATE } from './version.js';
 
+/** Telas. Orçamentos e Metas (#/budgets e #/goals) abrem dentro de Planejar (veja normalizeRoute). */
 const VIEWS = {
   overview: renderOverview,
   transactions: renderTransactions,
-  budgets: renderBudgets,
-  goals: renderGoals,
+  plan: renderPlan,
+  afford: renderAfford,
+  more: renderMore,
   reports: renderReports,
   insights: renderInsights,
   settings: renderSettings,
 };
 
-/* ===================== Parâmetros de entrada (?demo=1, ?action=new, ?action=import) ===================== */
+/* ===================== Parâmetros de entrada (?demo=1, ?action=new|import|afford) ===================== */
 const query = new URLSearchParams(window.location.search);
 const startAction = query.get('action');
 if (query.has('demo')) {
@@ -77,10 +81,21 @@ const autoBackup = !isDemo && storageOk ? createAutoBackup({
   onError: (e) => toast(`O backup automático falhou: ${e.message}. Verifique em Configurações → Segurança dos dados.`, { type: 'warning', id: 'autobackup', duration: 9000 }),
 }) : null;
 
-let route = parseHash();
+const ui = { month: currentMonthKey(), tx: defaultTxFilters(), reports: null, reminderDismissed: false, imp: null, plan: { tab: 'summary' }, afford: null };
+
+/** #/budgets e #/goals continuam funcionando: abrem a tela Planejar na aba certa. */
+function normalizeRoute(r) {
+  if (r.id === 'budgets' || r.id === 'goals') {
+    ui.plan.tab = r.id;
+    return { ...r, id: 'plan' };
+  }
+  return r;
+}
+
+let route = normalizeRoute(parseHash());
 let content;
 let shell;
-const ui = { month: currentMonthKey(), tx: defaultTxFilters(), reports: null, reminderDismissed: false, imp: null };
+let bottomNav;
 
 /* ===================== Contexto compartilhado com as telas ===================== */
 const ctx = {
@@ -169,7 +184,7 @@ darkQuery.addEventListener('change', () => { if (store.get()?.settings.theme ===
 /* ===================== Layout ===================== */
 function sidebar() {
   return h('aside', { class: 'sidebar', id: 'sidebar', 'aria-label': 'Navegação principal' },
-    h('a', { class: 'brand', href: '#/overview', 'aria-label': 'FinControl — Visão Geral' },
+    h('a', { class: 'brand', href: '#/overview', 'aria-label': 'FinControl — Início' },
       h('span', { class: 'brand-mark', 'aria-hidden': 'true' }, 'F'),
       h('span', { class: 'brand-text' }, h('span', { class: 'brand-name' }, 'FinControl'), h('span', { class: 'brand-tag' }, 'Finanças com elegância'))),
     h('nav', { class: 'nav', 'aria-label': 'Seções' },
@@ -254,11 +269,12 @@ function renderChrome() {
     globalSearch(),
     h('button', { type: 'button', class: 'icon-btn mobile-search', 'aria-label': 'Buscar transações', onclick: () => { ui.tx.tab = 'list'; ctx.navigate('transactions'); setTimeout(() => $('#tx-search')?.focus(), 60); } }, icon('search')),
     themeButton(),
-    h('button', { type: 'button', class: 'btn btn-primary', onclick: () => openTransactionForm(ctx), 'aria-label': 'Nova transação' }, icon('plus'), h('span', { class: 'btn-new-label' }, 'Nova transação')),
+    h('button', { type: 'button', class: 'btn btn-primary topbar-new', onclick: () => openTransactionForm(ctx), 'aria-label': 'Nova transação' }, icon('plus'), h('span', { class: 'btn-new-label' }, 'Nova transação')),
   ].filter(Boolean));
   document.querySelectorAll('.nav-link').forEach((a) => {
     if (a.dataset.route === route.id) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
+  bottomNav?.update(route.id);
 }
 
 function toggleDrawer(force) {
@@ -271,6 +287,7 @@ function toggleDrawer(force) {
 function mountShell() {
   applyPreferences();
   content = h('main', { class: 'content', id: 'main', tabindex: '-1' });
+  bottomNav = createBottomNav({ onAdd: () => openTransactionForm(ctx) });
   shell = h('div', { class: 'app' },
     sidebar(),
     h('div', { class: 'drawer-backdrop', onclick: () => toggleDrawer(false) }),
@@ -278,11 +295,12 @@ function mountShell() {
       isDemo ? h('div', { class: 'demo-banner', role: 'note' }, icon('sparkle', { size: 16 }), h('strong', {}, 'Modo demonstração:'), ' dados fictícios, separados dos seus dados reais.',
         h('button', { type: 'button', class: 'btn btn-sm btn-secondary', onclick: () => ctx.setDemo(false) }, 'Sair da demonstração')) : null,
       h('header', { class: 'topbar', id: 'topbar' }),
-      content));
+      content),
+    bottomNav.el);
   root.replaceChildren(h('a', { class: 'skip-link', href: '#main', onclick: (e) => { e.preventDefault(); content.focus(); } }, 'Pular para o conteúdo'), shell);
   renderChrome();
   renderView({ focusTitle: false });
-  document.title = `${ROUTES.find((x) => x.id === route.id).label} · FinControl`;
+  document.title = `${routeLabel(route.id)} · FinControl`;
 }
 
 /* ===================== Renderização das telas ===================== */
@@ -319,14 +337,14 @@ function renderView({ soft = false, keepFocus = false, focusTitle = false } = {}
 }
 
 onRouteChange((r) => {
-  route = r;
+  route = normalizeRoute(r);
   applyRouteParams();
   if (!content) return;
   toggleDrawer(false);
   renderChrome();
   window.scrollTo(0, 0);
   renderView({ focusTitle: true });
-  document.title = `${ROUTES.find((x) => x.id === route.id).label} · FinControl`;
+  document.title = `${routeLabel(route.id)} · FinControl`;
 });
 
 function applyRouteParams() {
@@ -353,6 +371,7 @@ document.addEventListener('keydown', (e) => {
   if (target) { e.preventDefault(); ctx.navigate(target.id); return; }
   if (e.key === 'n' || e.key === 'N') { e.preventDefault(); openTransactionForm(ctx); return; }
   if (e.key === 'i' || e.key === 'I') { e.preventDefault(); openImport(); return; }
+  if (e.key === 'c' || e.key === 'C') { e.preventDefault(); ctx.navigate('afford'); return; }
   if (e.key === '/') {
     e.preventDefault();
     const gs = $('#global-search');
@@ -401,7 +420,7 @@ async function startupNotices() {
       const overdue = dues.filter((d) => d.days < 0).length;
       const upcoming = dues.length - overdue;
       const parts = [overdue ? `${overdue} vencida(s)` : '', upcoming ? `${upcoming} a vencer em até ${n.dueDaysAhead} dia(s)` : ''].filter(Boolean).join(' e ');
-      toast(`Contas pendentes: ${parts}.`, { type: overdue ? 'warning' : 'info', duration: 7000, action: { label: 'Ver na Visão Geral', onClick: () => ctx.navigate('overview') } });
+      toast(`Contas pendentes: ${parts}.`, { type: overdue ? 'warning' : 'info', duration: 7000, action: { label: 'Ver no Início', onClick: () => ctx.navigate('overview') } });
     }
   }
   if (n.budgetAlerts) {
@@ -449,6 +468,14 @@ function onUpdateAvailable() {
   if (route.id === 'settings' && content) renderView({ soft: true });
 }
 
+/** Dados fictícios do modo demonstração ganham renda e reserva para mostrar o planejamento. */
+function withDemoPlanning(data) {
+  return {
+    ...data,
+    settings: { ...data.settings, finance: { ...data.settings.finance, monthlyIncomeCents: 600000, savedCents: 450000, reserveMonths: 6, reserveHorizonMonths: 12 } },
+  };
+}
+
 async function boot() {
   initPWA({ onUpdate: onUpdateAvailable });
   onPWAChange(() => { if (route.id === 'settings' && content && !isModalOpen()) renderView({ soft: true }); });
@@ -461,7 +488,7 @@ async function boot() {
     return;
   }
   if (isDemo && store.get().transactions.length === 0 && !store.get().settings.onboarded) {
-    await store.commit(createDemoData());
+    await store.commit(withDemoPlanning(createDemoData()));
   }
   applyPreferences();
   window.__fincontrolReady = true;
@@ -482,8 +509,10 @@ async function boot() {
   if (startAction === 'import') {
     ui.tx.tab = 'import';
     window.location.hash = '#/transactions';
+  } else if (startAction === 'afford') {
+    window.location.hash = '#/afford';
   }
-  route = parseHash();
+  route = normalizeRoute(parseHash());
   applyRouteParams();
   mountShell();
   if (!storageOk) toast('O armazenamento do navegador está indisponível (ex.: modo privado restrito). Os dados serão perdidos ao fechar a aba.', { type: 'warning', duration: 10000 });

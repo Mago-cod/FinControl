@@ -1,0 +1,150 @@
+/* v1.3.0 — Início em cartões, planejamento (50/30/20 e reserva), "Cabe no bolso?" e barra inferior do celular.
+   Usa apenas os tokens de variables.css (cores, fontes, raios e espaçamentos atuais); funciona nos temas claro e escuro. */
+
+/* ===================== Início ===================== */
+.home-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-4); }
+.home-card {
+  --hc-accent: var(--sage); --hc-soft: var(--income-soft); --hc-ink: var(--income);
+  position: relative; overflow: hidden; display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0;
+  padding: var(--sp-4) var(--sp-4) var(--sp-4); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.home-card::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 3px; background: var(--hc-accent); opacity: 0.9; }
+.home-card--sobra { --hc-accent: var(--forest); --hc-soft: var(--primary-soft); --hc-ink: var(--primary); }
+.home-card--pagar { --hc-accent: var(--gold); --hc-soft: var(--warning-soft); --hc-ink: var(--warning); }
+.home-card--atrasado { --hc-accent: var(--terracotta); --hc-soft: var(--danger-soft); --hc-ink: var(--danger); }
+.home-card--ok { --hc-accent: var(--sage); --hc-soft: var(--income-soft); --hc-ink: var(--income); }
+.home-card--guardado { --hc-accent: var(--brown); --hc-soft: var(--surface-2); --hc-ink: var(--text); }
+.home-card-top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.home-card-label { font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: 0.12em; color: var(--text-muted); font-weight: 600; }
+.home-card-icon { width: 28px; height: 28px; flex-shrink: 0; border-radius: 50%; display: grid; place-items: center; background: var(--hc-soft); color: var(--hc-ink); }
+.home-card-value { font-family: var(--font-display); font-weight: 600; color: var(--heading); line-height: 1.1; font-size: clamp(1.3rem, 2.1vw, 1.8rem); font-variant-numeric: lining-nums tabular-nums; overflow-wrap: anywhere; }
+.home-card-value.negative { color: var(--expense); }
+.home-card-lines { display: grid; gap: 2px; font-size: var(--fs-xs); color: var(--text-muted); line-height: 1.4; }
+.home-card-action { margin-top: auto; padding-top: var(--sp-2); }
+.home-numbers strong { font-variant-numeric: tabular-nums; }
+.home-split { align-items: start; }
+
+.setup-invite {
+  display: flex; align-items: center; gap: var(--sp-4); flex-wrap: wrap; padding: var(--sp-4) var(--sp-5);
+  border-radius: var(--radius); background: var(--info-soft); border: 1px solid color-mix(in srgb, var(--info) 28%, transparent);
+}
+.setup-invite .icon { color: var(--info); }
+.setup-invite .reminder-text { flex: 1; min-width: 220px; font-size: var(--fs-sm); }
+.setup-invite .reminder-text strong { display: block; font-size: var(--fs-base); }
+
+.due-list { display: grid; }
+.due-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--sp-3); padding: var(--sp-3) 0; border-bottom: 1px dashed var(--border); }
+.due-row:last-child { border-bottom: 0; }
+.due-row.is-late .list-item-title::after { content: ' · atrasada'; color: var(--danger); font-weight: 600; font-size: var(--fs-xs); }
+.due-main { min-width: 0; }
+
+/* ===================== Semáforo 50/30/20 ===================== */
+.rule-list { display: grid; gap: var(--sp-4); }
+.rule-row { display: grid; gap: 6px; }
+.rule-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); flex-wrap: wrap; }
+.rule-name { font-weight: 600; }
+.rule-foot { font-size: var(--fs-xs); color: var(--text-muted); }
+.light { display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px 2px 8px; border-radius: 999px; font-size: var(--fs-xs); font-weight: 700; white-space: nowrap; border: 1px solid transparent; }
+.light-ok { background: var(--income-soft); color: var(--income); }
+.light-warn { background: var(--warning-soft); color: var(--warning); }
+.light-over { background: var(--danger-soft); color: var(--danger); }
+.imp-warn { color: var(--warning); font-weight: 600; }
+.rule-fields { border: 1px dashed var(--border-strong); border-radius: var(--radius); padding: var(--sp-4); display: grid; gap: var(--sp-3); min-width: 0; }
+.rule-fields legend { padding: 0 var(--sp-2); }
+.form-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); }
+.rule-sum { font-size: var(--fs-sm); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+
+/* ===================== Reserva de emergência ===================== */
+.reserve-line { font-size: var(--fs-md); }
+.reserve-ok { display: flex; align-items: center; gap: var(--sp-2); color: var(--income); font-weight: 600; font-size: var(--fs-sm); }
+.reserve-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3) var(--sp-4); margin: 0; }
+.reserve-stats dt { font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted); }
+.reserve-stats dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.reserve-stats dd.xsmall { font-weight: 400; }
+.calc-how summary { cursor: pointer; color: var(--primary); font-weight: 600; font-size: var(--fs-sm); width: fit-content; }
+.calc-how ul { padding-left: 1.1rem; display: grid; gap: 4px; margin-top: var(--sp-2); }
+.plan-strip { align-items: flex-end; }
+.plan-strip-note { align-self: center; }
+
+/* ===================== Cabe no bolso? ===================== */
+.calc { display: grid; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--surface); }
+.calc-row { display: grid; grid-template-columns: 1.6rem minmax(0, 1fr) auto; align-items: baseline; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-bottom: 1px dashed var(--border); }
+.calc-row:last-child { border-bottom: 0; }
+.calc-op { font-family: var(--font-display); color: var(--accent); font-size: var(--fs-lg); text-align: center; }
+.calc-label { display: grid; gap: 2px; min-width: 0; }
+.calc-val { font-variant-numeric: tabular-nums; text-align: right; }
+.calc-strong { background: var(--surface-2); }
+.calc-strong .calc-label { font-weight: 700; }
+.calc-strong .calc-val { font-size: var(--fs-md); }
+.verdict { display: flex; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-4); border-radius: var(--radius); border: 1px solid transparent; }
+.verdict p { margin-top: 2px; }
+.verdict-fits { background: var(--income-soft); color: var(--income); border-color: color-mix(in srgb, var(--income) 30%, transparent); }
+.verdict-tight { background: var(--warning-soft); color: var(--warning); border-color: color-mix(in srgb, var(--warning) 30%, transparent); }
+.verdict-no { background: var(--danger-soft); color: var(--danger); border-color: color-mix(in srgb, var(--danger) 30%, transparent); }
+.verdict-unknown { background: var(--info-soft); color: var(--info); border-color: color-mix(in srgb, var(--info) 30%, transparent); }
+.verdict p, .verdict strong { color: var(--text); }
+.afford-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4); align-items: start; grid-template-areas: 'buy calc' 'nums calc'; }
+.afford-buy { grid-area: buy; } .afford-calc { grid-area: calc; } .afford-nums { grid-area: nums; }
+@media (max-width: 720px) { .afford-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'buy' 'calc' 'nums'; } }
+
+/* ===================== Categorias: necessidade × desejo ===================== */
+.kind-list { display: grid; gap: var(--sp-2); }
+.kind-row { display: grid; grid-template-columns: minmax(0, 1fr) 150px; gap: var(--sp-3); align-items: center; }
+.kind-select { min-height: 38px; font-size: var(--fs-sm); }
+.list-item .kind-select { width: 140px; flex-shrink: 0; }
+
+/* ===================== Mais (celular) ===================== */
+.more-list { display: grid; gap: var(--sp-3); }
+.more-item { display: flex; align-items: center; gap: var(--sp-3); width: 100%; text-align: left; padding: var(--sp-4); border-radius: var(--radius); background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-sm); color: var(--text-muted); transition: border-color var(--dur) var(--ease), transform var(--dur-fast); }
+.more-item:hover { border-color: var(--accent); }
+.more-item:active { transform: scale(0.99); }
+.more-icon { width: 40px; height: 40px; flex-shrink: 0; border-radius: 12px; display: grid; place-items: center; background: var(--primary-soft); color: var(--primary); }
+.more-text { display: grid; gap: 2px; flex: 1; min-width: 0; color: var(--text); }
+
+/* ===================== Barra inferior (celular) ===================== */
+.bottom-nav { display: none; }
+
+@media (max-width: 960px) {
+  .home-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 720px) {
+  .topbar-menu, .topbar-new { display: none; }
+  .content { padding-bottom: calc(104px + env(safe-area-inset-bottom)); }
+  .toasts { bottom: calc(88px + env(safe-area-inset-bottom)); }
+  .imp-footer { bottom: calc(80px + env(safe-area-inset-bottom)); }
+  .home-grid { gap: var(--sp-3); }
+  .home-card { padding: var(--sp-3); }
+  .home-card-lines { font-size: 0.7rem; }
+  .due-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .due-row .btn { grid-column: 1 / -1; width: 100%; }
+  .reserve-stats { grid-template-columns: minmax(0, 1fr); }
+  .form-grid-3 { grid-template-columns: minmax(0, 1fr); }
+  .kind-row { grid-template-columns: minmax(0, 1fr) 128px; }
+
+  .bottom-nav {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 45;
+    display: grid; grid-template-columns: 1fr 1fr 72px 1fr 1fr; align-items: end;
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+    background: color-mix(in srgb, var(--surface) 95%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    border-top: 1px solid var(--border); box-shadow: 0 -10px 28px -18px rgba(43, 33, 24, 0.4);
+  }
+  .bn-item { display: grid; justify-items: center; align-content: center; gap: 2px; min-height: 52px; padding: 4px; border-radius: 12px; color: var(--text-muted); text-decoration: none; font-size: 0.7rem; font-weight: 600; }
+  .bn-item[aria-current='page'] { color: var(--primary); background: var(--primary-soft); }
+  .bn-add {
+    justify-self: center; align-self: start; width: 56px; height: 56px; margin-top: -24px; border-radius: 50%; display: grid; place-items: center;
+    background: var(--primary); color: var(--on-primary); box-shadow: 0 10px 22px -8px var(--primary), 0 0 0 5px var(--bg); transition: transform var(--dur-fast) var(--ease);
+  }
+  .bn-add:active { transform: scale(0.94); }
+}
+@media (max-width: 560px) {
+  /* Categorias em Configurações: nome em uma linha e, abaixo, classificação + ações (evita estourar a largura) */
+  .list-item[data-cat] { flex-wrap: wrap; row-gap: var(--sp-2); }
+  .list-item[data-cat] .list-item-main { flex: 1 1 100%; }
+  .list-item[data-cat] .kind-select { flex: 1 1 auto; width: auto; min-width: 120px; }
+}
+@media (max-width: 380px) {
+  .home-card-value { font-size: 1.2rem; }
+  .bn-item { font-size: 0.65rem; }
+}
+@media print { .bottom-nav, .setup-invite { display: none !important; } }

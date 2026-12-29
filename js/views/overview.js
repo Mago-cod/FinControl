@@ -1,15 +1,21 @@
+/**
+ * Início (v1.3.0): painel em cartões.
+ * Sobra do mês · Falta pagar · Atrasados · Guardado · Vencimentos (com "Marcar como pago") ·
+ * Semáforo 50/30/20 · Reserva de emergência · Cabe no bolso? · Últimas transações · Insights.
+ * Os gráficos e a comparação mensal continuam em Relatórios.
+ */
 import { h } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
-import { barChart, donutChart } from '../ui/charts.js';
-import { card, emptyState, button, categoryChip, amountText, statusBadge, progressBar, relativeDays } from './shared.js';
-import { formatCents, formatPercent } from '../core/money.js';
-import { formatMonthLabel, formatLongDate, formatDateBR, addMonths, monthRange, todayISO } from '../core/dates.js';
-import {
-  balanceOverview, monthSummary, goalContributionsInMonth, monthlySeries, categoryBreakdown,
-  budgetsForMonth, goalProgress, upcomingDues, BUDGET_LEVEL_LABEL,
-} from '../core/finance.js';
-import { generateInsights, INSIGHT_KINDS } from '../core/insights-engine.js';
+import { card, emptyState, button, amountText, statusBadge, relativeDays } from './shared.js';
+import { ruleCard, reserveCard, openFinanceModal } from './planning-widgets.js';
 import { openTransactionForm, openTransactionDetails, togglePaidFlow } from './transaction-form.js';
+import { formatCents } from '../core/money.js';
+import { formatLongDate, formatDateBR, todayISO } from '../core/dates.js';
+import { balanceOverview, monthSummary, upcomingDues } from '../core/finance.js';
+import { monthPlan, reservePlan, savedTotal, needsFinanceSetup, incomeSourceLabel } from '../core/planning.js';
+import { generateInsights, INSIGHT_KINDS } from '../core/insights-engine.js';
+
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 function greeting(now = new Date()) {
   const hr = now.getHours();
@@ -18,12 +24,13 @@ function greeting(now = new Date()) {
   return 'Boa noite';
 }
 
-function stat({ variant, label, iconName, value, negative = false, meta = [], index, help }) {
-  return h('article', { class: `card stat stat--${variant} reveal`, style: { '--i': String(index) }, 'aria-label': `${label}: ${value}` },
-    h('div', { class: 'stat-top' }, h('span', { class: 'stat-label' }, label), h('span', { class: 'stat-icon' }, icon(iconName))),
-    h('p', { class: `stat-value ${negative ? 'negative' : ''}` }, value),
-    h('div', { class: 'stat-meta' }, meta.map((m) => h('span', {}, m))),
-    help ? h('p', { class: 'xsmall faint' }, help) : null);
+/** Cartão do painel: rótulo, valor grande, linhas de apoio e um atalho opcional. */
+function homeCard({ id, variant, label, iconName, value, negative = false, lines = [], action = null, index = 0 }) {
+  return h('article', { class: `home-card home-card--${variant} reveal`, 'data-card': id, style: { '--i': String(index) }, 'aria-label': `${label}: ${value}` },
+    h('div', { class: 'home-card-top' }, h('span', { class: 'home-card-label' }, label), h('span', { class: 'home-card-icon' }, icon(iconName, { size: 16 }))),
+    h('p', { class: `home-card-value ${negative ? 'negative' : ''}` }, value),
+    h('div', { class: 'home-card-lines' }, lines.map((l) => h('span', {}, l))),
+    action ? h('div', { class: 'home-card-action' }, action) : null);
 }
 
 /** Faixa de lembrete de backup (some ao exportar ou ao escolher "Lembrar depois"). */
@@ -43,153 +50,145 @@ function backupReminderBanner(ctx) {
       button('Lembrar depois', { variant: 'ghost', size: 'sm', onClick: () => { ctx.ui.reminderDismissed = true; ctx.rerender(); } })));
 }
 
-const QUOTES = [
-  'Organizar é dar a cada real um propósito.',
-  'Pequenos registros diários constroem grandes decisões.',
-  'Clareza hoje, tranquilidade amanhã.',
-];
+/** Convite para informar renda e reserva (some ao preencher ou ao escolher "Agora não"). */
+function setupInvite(ctx) {
+  if (ctx.isDemo || !needsFinanceSetup(ctx.data)) return null;
+  return h('section', { class: 'setup-invite reveal', role: 'region', 'aria-label': 'Complete seu planejamento' },
+    icon('percent', { size: 24 }),
+    h('p', { class: 'reminder-text' },
+      h('strong', {}, 'Complete seu planejamento'),
+      'Informe sua renda mensal e quanto já tem guardado (opcional) para ver a sobra do mês, o semáforo 50/30/20 e a meta de reserva.'),
+    h('div', { class: 'row' },
+      button('Informar agora', { variant: 'primary', size: 'sm', onClick: () => openFinanceModal(ctx) }),
+      button('Agora não', { variant: 'ghost', size: 'sm', onClick: () => ctx.save({ ...ctx.data, settings: { ...ctx.data.settings, finance: { ...ctx.data.settings.finance, setupDismissed: true } } }) })));
+}
+
+function goPending(ctx) {
+  Object.assign(ctx.ui.tx, { tab: 'list', status: 'pending', type: 'expense', period: 'all', categoryId: 'all', search: '', sortKey: 'date', sortDir: 'asc', page: 1 });
+  ctx.navigate('transactions');
+}
 
 export function renderOverview(ctx) {
   const data = ctx.data;
   const month = ctx.month;
   const today = todayISO();
-  const name = data.settings.userName;
+  const mp = monthPlan(data, month, { today });
+  const reserve = reservePlan(data, { monthKey: month, today });
+  const saved = savedTotal(data);
   const bal = balanceOverview(data);
   const sum = monthSummary(data, month);
-  const goalsMonth = goalContributionsInMonth(data, month);
-  const monthLabel = formatMonthLabel(month);
-  const hasAny = data.transactions.length > 0;
+  const name = data.settings.userName;
 
   const hero = h('section', { class: 'hero reveal' },
     h('div', {},
-      h('p', { class: 'eyebrow' }, 'Visão geral'),
+      h('p', { class: 'eyebrow' }, 'Início'),
       h('h1', { class: 'hero-greeting page-title', tabindex: '-1' }, `${greeting()}, `, h('em', {}, name || 'bem-vindo(a)'), '.'),
-      h('p', { class: 'hero-date' }, formatLongDate())),
-    h('p', { class: 'hero-quote' }, `“${QUOTES[new Date().getDate() % QUOTES.length]}”`));
+      h('p', { class: 'hero-date' }, formatLongDate())));
 
-  const stats = h('div', { class: 'grid grid-stats' },
-    stat({
-      index: 0, variant: 'balance', label: 'Saldo disponível', iconName: 'wallet',
-      value: formatCents(bal.available), negative: bal.available < 0,
-      meta: [h('span', {}, 'Saldo total: ', h('strong', {}, formatCents(bal.total))), h('span', {}, 'Reservado em metas: ', h('strong', {}, formatCents(bal.reserved)))],
-      help: 'Acumulado até hoje (todos os meses), somente valores realizados.',
-    }),
-    stat({
-      index: 1, variant: 'income', label: 'Receitas do mês', iconName: 'income', value: formatCents(sum.incomeRealized),
-      meta: [h('span', {}, 'Previsto a receber: ', h('strong', {}, formatCents(sum.incomePending)))],
-      help: `Recebidas em ${monthLabel}.`,
-    }),
-    stat({
-      index: 2, variant: 'expense', label: 'Despesas do mês', iconName: 'expense', value: formatCents(sum.expenseRealized),
-      meta: [h('span', {}, 'Pendente a pagar: ', h('strong', {}, formatCents(sum.expensePending)))],
-      help: `Pagas em ${monthLabel}.`,
-    }),
-    stat({
-      index: 3, variant: 'result', label: 'Resultado mensal', iconName: 'scale', value: formatCents(sum.resultRealized, { signed: true }), negative: sum.resultRealized < 0,
-      meta: [h('span', {}, 'Projetado com previstos: ', h('strong', {}, formatCents(sum.resultProjected, { signed: true })))],
-      help: 'Receitas realizadas − despesas realizadas do mês.',
-    }),
-    stat({
-      index: 4, variant: 'committed', label: 'Renda comprometida', iconName: 'percent',
-      value: sum.committedPct === null ? (sum.expenseTotal > 0 ? 'Sem receitas' : '—') : formatPercent(sum.committedPct),
-      negative: sum.committedPct !== null && sum.committedPct > 100,
-      meta: [h('span', {}, formatCents(sum.expenseTotal), ' de ', formatCents(sum.incomeTotal))],
-      help: 'Despesas do mês (pagas + pendentes) ÷ receitas do mês (recebidas + previstas).',
-    }),
-    stat({
-      index: 5, variant: 'goals', label: 'Destinado às metas', iconName: 'goals', value: formatCents(goalsMonth.net, { signed: goalsMonth.net < 0 }), negative: goalsMonth.net < 0,
-      meta: [h('span', {}, 'Aportes: ', h('strong', {}, formatCents(goalsMonth.deposits)), ' · Resgates: ', h('strong', {}, formatCents(goalsMonth.withdrawals)))],
-      help: 'Contribuições líquidas no mês. Reservas não são despesas.',
-    }),
-  );
+  /* ---- cartões ---- */
+  const afford = h('a', { class: 'card-link', href: '#/afford' }, 'Cabe no bolso?', icon('chevronRight', { size: 14 }));
+  const sobraCard = mp.hasIncome
+    ? homeCard({
+      id: 'sobra', variant: 'sobra', label: 'Sobra do mês', iconName: 'wallet', value: formatCents(mp.sobra), negative: mp.sobra < 0, index: 0,
+      lines: [`Entrada ${formatCents(mp.income)} − contas ${formatCents(mp.bills)} − meta ${formatCents(mp.goalMonth)}`, `Entrada: ${incomeSourceLabel(mp.incomeSource)}`],
+      action: afford,
+    })
+    : homeCard({
+      id: 'sobra', variant: 'sobra', label: 'Sobra do mês', iconName: 'wallet', value: '—', index: 0,
+      lines: ['Informe sua renda para calcular a sobra.'],
+      action: button('Informar renda', { size: 'sm', variant: 'secondary', onClick: () => openFinanceModal(ctx) }),
+    });
+  const toPayCard = homeCard({
+    id: 'falta-pagar', variant: 'pagar', label: 'Falta pagar', iconName: 'calendar', value: formatCents(mp.toPay), index: 1,
+    lines: [mp.toPayCount ? plural(mp.toPayCount, 'conta a pagar', 'contas a pagar') : 'Nenhuma conta a pagar', `Já pago no mês: ${formatCents(mp.paid)}`],
+  });
+  const overdueCard = homeCard({
+    id: 'atrasados', variant: mp.overdueCount ? 'atrasado' : 'ok', label: 'Atrasados', iconName: 'alert', value: formatCents(mp.overdue), negative: mp.overdueCount > 0, index: 2,
+    lines: [mp.overdueCount ? plural(mp.overdueCount, 'conta atrasada', 'contas atrasadas') : 'Nenhum atraso. Tudo em dia.'],
+    action: mp.overdueCount ? button('Ver atrasadas', { size: 'sm', variant: 'secondary', onClick: () => goPending(ctx) }) : null,
+  });
+  const savedCard = homeCard({
+    id: 'guardado', variant: 'guardado', label: 'Guardado', iconName: 'shield', value: formatCents(saved), index: 3,
+    lines: reserve.ready
+      ? [`Reserva: ${formatCents(reserve.currentCents)} de ${formatCents(reserve.targetCents)} (${String(reserve.pct).replace('.', ',')}%)`, `Guardado = ${formatCents(data.settings.finance.savedCents)} informado + metas`]
+      : ['Informe quanto já guardou em Configurações.'],
+    action: h('a', { class: 'card-link', href: '#/plan', onclick: () => { ctx.ui.plan.tab = 'summary'; } }, 'Planejar', icon('chevronRight', { size: 14 })),
+  });
+  const cards = h('div', { class: 'home-grid' }, sobraCard, toPayCard, overdueCard, savedCard);
 
-  const reminder = backupReminderBanner(ctx);
-
-  if (!hasAny) {
-    return h('div', { class: 'stack' }, hero, reminder, stats,
-      card({ index: 6, body: emptyState({
-        iconName: 'feather', title: 'Seu caderno financeiro está em branco',
-        text: 'Registre a primeira receita ou despesa para ver gráficos, orçamentos e insights baseados nos seus dados reais.',
-        action: button('Registrar primeira transação', { variant: 'primary', iconName: 'plus', onClick: () => openTransactionForm(ctx) }),
-      }) }));
-  }
-
-  const series = monthlySeries(data, addMonths(month, -5), month);
-  const chartRvD = barChart({
-    labels: series.map((m) => formatMonthLabel(m.month, { short: true })),
-    series: [
-      { name: 'Receitas', color: 'var(--sage)', values: series.map((m) => m.income) },
-      { name: 'Despesas', color: 'var(--terracotta)', values: series.map((m) => m.expense) },
-    ],
-    ariaLabel: 'Receitas e despesas realizadas nos últimos 6 meses',
+  /* ---- vencimentos ---- */
+  const ahead = Math.max(data.settings.notifications.dueDaysAhead, 7);
+  const dues = upcomingDues(data, { today, daysAhead: ahead });
+  const duesBody = dues.length
+    ? h('div', { class: 'due-list' }, dues.slice(0, 6).map(({ tx, days }) => h('div', { class: `due-row ${days < 0 ? 'is-late' : ''}`, 'data-due': tx.id },
+      h('div', { class: 'due-main' },
+        h('p', { class: 'list-item-title' }, tx.description),
+        h('p', { class: 'list-item-sub' }, `${formatDateBR(tx.date)} · `, days < 0 ? `vencida há ${-days} dia(s)` : days === 0 ? 'vence hoje' : `em ${days} dia(s)`)),
+      h('span', { class: 'amount amount-expense' }, formatCents(tx.amountCents)),
+      button('Marcar como pago', { size: 'sm', variant: 'secondary', iconName: 'check', onClick: () => togglePaidFlow(ctx, tx), attrs: { 'aria-label': `Marcar como pago: ${tx.description}` } }))))
+    : emptyState({ iconName: 'checkCircle', title: 'Nada vencendo', text: `Nenhuma conta vencida ou com vencimento nos próximos ${ahead} dias.` });
+  const duesCard = card({
+    index: 4, title: 'Vencimentos', subtitle: `Vencidas e as dos próximos ${ahead} dias`, body: duesBody,
+    footer: dues.length > 6 ? h('button', { type: 'button', class: 'card-link', onclick: () => goPending(ctx) }, `Ver todas (${dues.length})`, icon('chevronRight', { size: 14 })) : null,
   });
 
-  const cats = categoryBreakdown(data, { ...monthRange(month), type: 'expense' });
-  const catBody = cats.length
-    ? donutChart({ items: cats.map((c) => ({ label: c.name, value: c.cents, color: c.color })), centerLabel: 'Despesas', ariaLabel: `Distribuição de despesas por categoria em ${monthLabel}` })
-    : emptyState({ iconName: 'reports', title: 'Sem despesas realizadas', text: `Nenhuma despesa paga em ${monthLabel}.` });
+  /* ---- sem nenhuma transação ainda ---- */
+  const empty = data.transactions.length === 0
+    ? card({
+      index: 5, body: emptyState({
+        iconName: 'feather', title: 'Seu caderno financeiro está em branco',
+        text: 'Registre uma receita ou despesa, ou importe o extrato do seu banco, para ver tudo aqui com os seus dados reais.',
+        action: h('div', { class: 'row', style: { 'justify-content': 'center' } },
+          button('Registrar transação', { variant: 'primary', iconName: 'plus', onClick: () => openTransactionForm(ctx) }),
+          button('Importar extrato', { variant: 'secondary', iconName: 'upload', onClick: () => { ctx.ui.tx.tab = 'import'; ctx.navigate('transactions'); } })),
+      }),
+    })
+    : null;
 
-  const recent = [...data.transactions].sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt)).slice(0, 6);
-  const recentList = h('div', { class: 'list' }, recent.map((tx) => {
-    const cat = data.categories.find((c) => c.id === tx.categoryId);
-    return h('div', { class: 'list-item' },
-      h('span', { class: `tx-icon ${tx.type}` }, icon(tx.type === 'income' ? 'income' : 'expense')),
-      h('button', { type: 'button', class: 'list-item-main', style: { 'text-align': 'left' }, onclick: () => openTransactionDetails(ctx, tx), 'aria-label': `Ver detalhes de ${tx.description}` },
-        h('p', { class: 'list-item-title' }, tx.description),
-        h('p', { class: 'list-item-sub' }, `${formatDateBR(tx.date)} · `, cat?.name || '—')),
-      h('div', { class: 'text-right' }, amountText(tx), h('div', {}, statusBadge(tx, today))));
-  }));
-
-  const budgets = budgetsForMonth(data, month).slice(0, 5);
-  const budgetsBody = budgets.length
-    ? h('div', {}, budgets.map(({ budget, category, status }) => h('div', { class: 'budget-row' },
-      h('div', { class: 'budget-row-head' }, categoryChip(category), h('span', { class: `badge badge-${status.level}` }, BUDGET_LEVEL_LABEL[status.level])),
-      progressBar(status.pct, { level: status.level, pendingPct: status.projectedPct, label: `${category?.name}: ${formatPercent(status.pct)} utilizado` }),
-      h('div', { class: 'budget-row-foot' }, h('span', {}, `${formatCents(status.spent)} de ${formatCents(budget.limitCents)}`), h('span', {}, formatPercent(status.pct))))))
-    : emptyState({ iconName: 'budgets', title: 'Nenhum orçamento neste mês', text: 'Defina limites por categoria para acompanhar seus gastos.', action: button('Criar orçamento', { size: 'sm', onClick: () => ctx.navigate('budgets') }) });
-
-  const goals = data.goals.filter((g) => g.status === 'active').slice(0, 4);
-  const goalsBody = goals.length
-    ? h('div', {}, goals.map((g) => {
-      const p = goalProgress(g, today);
-      return h('div', { class: 'budget-row' },
-        h('div', { class: 'budget-row-head' }, h('strong', {}, g.name), h('span', { class: 'small muted' }, formatPercent(p.pct))),
-        progressBar(p.pct, { level: 'goal', label: `${g.name}: ${formatPercent(p.pct)}` }),
-        h('div', { class: 'budget-row-foot' }, h('span', {}, `${formatCents(p.accumulated)} de ${formatCents(g.targetCents)}`), h('span', {}, g.deadline ? `Prazo ${formatDateBR(g.deadline)}` : 'Sem prazo')));
-    }))
-    : emptyState({ iconName: 'goals', title: 'Nenhuma meta ativa', text: 'Crie objetivos e acompanhe o progresso.', action: button('Criar meta', { size: 'sm', onClick: () => ctx.navigate('goals') }) });
-
-  const dues = data.settings.notifications.dueReminders ? upcomingDues(data, { today, daysAhead: data.settings.notifications.dueDaysAhead }) : [];
-  const duesCard = dues.length ? card({
-    index: 9, title: 'Próximos vencimentos', subtitle: `Despesas pendentes vencidas ou nos próximos ${data.settings.notifications.dueDaysAhead} dias`,
-    body: h('div', { class: 'list' }, dues.slice(0, 6).map(({ tx, days }) => h('div', { class: 'list-item' },
-      h('span', { class: 'tx-icon expense' }, icon('calendar')),
-      h('div', { class: 'list-item-main' }, h('p', { class: 'list-item-title' }, tx.description),
-        h('p', { class: 'list-item-sub' }, formatDateBR(tx.date), ' · ', days < 0 ? `vencida há ${-days} dia(s)` : days === 0 ? 'vence hoje' : `em ${days} dia(s)`)),
-      h('span', { class: 'amount amount-expense' }, formatCents(tx.amountCents)),
-      h('button', { type: 'button', class: 'btn btn-sm btn-secondary', onclick: () => togglePaidFlow(ctx, tx) }, 'Pagar')))),
+  /* ---- últimas transações ---- */
+  const recent = [...data.transactions].sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt)).slice(0, 5);
+  const recentCard = recent.length ? card({
+    index: 8, title: 'Últimas transações',
+    body: h('div', { class: 'list' }, recent.map((tx) => {
+      const cat = data.categories.find((c) => c.id === tx.categoryId);
+      return h('div', { class: 'list-item' },
+        h('span', { class: `tx-icon ${tx.type}` }, icon(tx.type === 'income' ? 'income' : 'expense')),
+        h('button', { type: 'button', class: 'list-item-main', style: { 'text-align': 'left' }, onclick: () => openTransactionDetails(ctx, tx), 'aria-label': `Ver detalhes de ${tx.description}` },
+          h('p', { class: 'list-item-title' }, tx.description),
+          h('p', { class: 'list-item-sub' }, `${formatDateBR(tx.date)} · `, cat?.name || '—')),
+        h('div', { class: 'text-right' }, amountText(tx), h('div', {}, statusBadge(tx, today))));
+    })),
+    footer: h('a', { class: 'card-link', href: '#/transactions' }, 'Ver todas', icon('chevronRight', { size: 14 })),
   }) : null;
 
-  const insights = generateInsights(data, month, { today }).slice(0, 3);
+  /* ---- insights ---- */
+  const insights = data.transactions.length ? generateInsights(data, month, { today }).slice(0, 3) : [];
   const insightIcons = { alert: 'alert', positive: 'checkCircle', fact: 'info', suggestion: 'sparkle' };
-  const insightsBody = h('div', { class: 'stack' }, insights.map((i) => h('div', { class: `insight insight-${i.kind}` },
-    h('span', { class: 'insight-icon' }, icon(insightIcons[i.kind])),
-    h('div', {}, h('p', { class: 'insight-title' }, i.title), h('p', { class: 'insight-text' }, i.text),
-      h('p', { class: 'insight-meta' }, h('span', { class: 'badge badge-neutral badge-plain' }, INSIGHT_KINDS[i.kind]), i.period)))));
+  const insightsCard = insights.length ? card({
+    index: 9, title: 'Insights do mês', subtitle: 'Análises por regras a partir dos seus dados',
+    body: h('div', { class: 'stack' }, insights.map((i) => h('div', { class: `insight insight-${i.kind}` },
+      h('span', { class: 'insight-icon' }, icon(insightIcons[i.kind])),
+      h('div', {}, h('p', { class: 'insight-title' }, i.title), h('p', { class: 'insight-text' }, i.text),
+        h('p', { class: 'insight-meta' }, h('span', { class: 'badge badge-neutral badge-plain' }, INSIGHT_KINDS[i.kind]), i.period))))),
+    footer: h('a', { class: 'card-link', href: '#/insights' }, 'Ver análise completa', icon('chevronRight', { size: 14 })),
+  }) : null;
 
-  return h('div', { class: 'stack' },
+  /* ---- números do mês ---- */
+  const numbers = h('div', { class: 'summary-strip home-numbers', 'aria-label': 'Números do mês' },
+    h('div', {}, h('span', {}, 'Saldo disponível'), h('strong', { class: bal.available < 0 ? 'amount-expense' : '' }, formatCents(bal.available))),
+    h('div', {}, h('span', {}, 'Receitas do mês'), h('strong', { class: 'amount-income' }, formatCents(sum.incomeRealized))),
+    h('div', {}, h('span', {}, 'Despesas do mês'), h('strong', { class: 'amount-expense' }, formatCents(sum.expenseRealized))),
+    h('div', {}, h('span', {}, 'Resultado do mês'), h('strong', {}, formatCents(sum.resultRealized, { signed: true }))),
+    h('p', { class: 'xsmall faint', style: { 'align-self': 'center' } }, 'Valores realizados. Gráficos e comparação mensal estão em Relatórios.'));
+
+  return h('div', { class: 'stack home' },
     hero,
-    reminder,
-    stats,
-    h('div', { class: 'grid grid-main' },
-      h('div', { class: 'stack' },
-        card({ index: 6, title: 'Receitas e despesas', subtitle: 'Valores realizados nos últimos 6 meses', body: chartRvD }),
-        card({ index: 7, title: 'Últimas transações', body: recentList, footer: h('a', { class: 'card-link', href: '#/transactions' }, 'Ver todas', icon('chevronRight', { size: 14 })) }),
-        card({ index: 8, title: 'Insights do mês', subtitle: 'Análises por regras a partir dos seus dados', body: insightsBody, footer: h('a', { class: 'card-link', href: '#/insights' }, 'Ver análise completa', icon('chevronRight', { size: 14 })) })),
-      h('div', { class: 'stack' },
-        duesCard,
-        card({ index: 6, title: 'Gastos por categoria', subtitle: monthLabel, body: catBody }),
-        card({ index: 7, title: 'Orçamentos', subtitle: monthLabel, body: budgetsBody, footer: budgets.length ? h('a', { class: 'card-link', href: '#/budgets' }, 'Gerenciar', icon('chevronRight', { size: 14 })) : null }),
-        card({ index: 8, title: 'Metas', body: goalsBody, footer: goals.length ? h('a', { class: 'card-link', href: '#/goals' }, 'Ver metas', icon('chevronRight', { size: 14 })) : null }))),
-  );
+    backupReminderBanner(ctx),
+    setupInvite(ctx),
+    cards,
+    h('div', { class: 'grid grid-2 home-split' }, duesCard, h('div', { class: 'stack' }, ruleCard(ctx, { compact: true, index: 5 }), reserveCard(ctx, { compact: true, index: 6 }))),
+    empty,
+    recentCard,
+    insightsCard,
+    numbers);
 }

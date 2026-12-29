@@ -18,6 +18,7 @@
   ],
   "shortcuts": [
     { "name": "Nova transação", "short_name": "Nova", "url": "./app.html?action=new", "icons": [{ "src": "assets/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Cabe no bolso?", "short_name": "Cabe?", "url": "./app.html?action=afford", "icons": [{ "src": "assets/icons/icon-192.png", "sizes": "192x192" }] },
     { "name": "Importar extrato ou fatura", "short_name": "Importar", "url": "./app.html?action=import", "icons": [{ "src": "assets/icons/icon-192.png", "sizes": "192x192" }] },
     { "name": "Transações", "url": "./app.html#/transactions", "icons": [{ "src": "assets/icons/icon-192.png", "sizes": "192x192" }] },
     { "name": "Relatórios", "url": "./app.html#/reports", "icons": [{ "src": "assets/icons/icon-192.png", "sizes": "192x192" }] }
